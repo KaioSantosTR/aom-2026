@@ -64,6 +64,7 @@ window.startApp = function (D) {
     Object.keys(obj || {}).forEach(function (k) {
       var v = obj[k];
       if (k === "roteiro") { if (v && Array.isArray(v.fases)) ok[k] = v; }
+      else if (k === "programa") { if (v && Array.isArray(v.itens)) ok[k] = v; }
       else if (k === "equipe" || k === "dias" || k === "regras" || k === "links" || k === "avisosFixos") { if (Array.isArray(v)) ok[k] = v; }
     });
     state.cont = ok; reindexar();
@@ -634,6 +635,7 @@ window.startApp = function (D) {
       ]));
     }
 
+    main.appendChild(cardVivo(true));
     var mid = momentoAtual();
     var doMom = ops.filter(function (t) { return t.quando === mid; });
     var pendMom = doMom.filter(function (t) { return !feito(t); });
@@ -762,17 +764,233 @@ window.startApp = function (D) {
     det.addEventListener("toggle", function () { state.abertos[chave] = det.open; });
     return det;
   }
+  /* ---------- programação ---------- */
+  var TIPOS = [["palestra", "Apresentação"], ["abertura", "Abertura ou encerramento"], ["pausa", "Coffee break"], ["refeicao", "Refeição"], ["premiacao", "Premiação"], ["social", "Confraternização"], ["outro", "Outro"]];
+  var fmtHora = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
+  var fmtDia = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" });
+  function horaTxt(ms) { return fmtHora.format(new Date(ms)); }
+  function diaDe(ms) { return fmtDia.format(new Date(ms)); }
+  function msDe(dia, hora) { return /^\d{4}-\d{2}-\d{2}$/.test(dia || "") && /^\d{2}:\d{2}$/.test(hora || "") ? Date.parse(dia + "T" + hora + ":00-03:00") : NaN; }
+  function programa() {
+    var p = C("programa") || {};
+    var it = (p.itens || []).map(function (x) {
+      return { id: x.id, dia: x.dia, ini: x.ini, fim: x.fim || "", titulo: x.titulo || "", quem: x.quem || "", local: x.local || "", tipo: x.tipo || "outro", a: msDe(x.dia, x.ini) };
+    }).filter(function (x) { return !isNaN(x.a); }).sort(function (x, y) { return x.a - y.a; });
+    it.forEach(function (x, i) {
+      var f = msDe(x.dia, x.fim);
+      if (isNaN(f) || f <= x.a) {
+        f = x.a + 3600000;
+        for (var j = i + 1; j < it.length; j++) if (it[j].dia === x.dia && it[j].a > x.a) { f = it[j].a; break; }
+      }
+      x.b = f;
+    });
+    var dias = (p.dias || []).slice();
+    it.forEach(function (x) { if (!dias.some(function (d) { return d.id === x.dia; })) dias.push({ id: x.dia, rotulo: x.dia.slice(8, 10) + "/" + x.dia.slice(5, 7), titulo: "" }); });
+    dias.sort(function (a, b) { return a.id < b.id ? -1 : 1; });
+    return { nota: p.nota || "", dias: dias, itens: it };
+  }
+  function rotuloDia(P, id) { for (var i = 0; i < P.dias.length; i++) if (P.dias[i].id === id) return P.dias[i].rotulo; return id; }
+  function estadoProg(P, agora) {
+    var atual = null, prox = [];
+    P.itens.forEach(function (x) { if (x.a <= agora && agora < x.b) atual = x; else if (x.a > agora) prox.push(x); });
+    return { atual: atual, prox: prox };
+  }
+  function falta(ms) {
+    var m = Math.max(0, Math.round(ms / 60000));
+    if (m < 1) return "menos de 1 min";
+    if (m < 60) return m + " min";
+    var hh = Math.floor(m / 60), r = m % 60;
+    if (hh < 24) return hh + "h" + (r ? (r < 10 ? "0" : "") + r : "");
+    var d = Math.floor(hh / 24);
+    return d + (d === 1 ? " dia" : " dias") + (hh % 24 ? " e " + (hh % 24) + "h" : "");
+  }
+  var progChave = "";
+  function chaveProg() { var E = estadoProg(programa(), Date.now()); return (E.atual ? E.atual.id : "-") + "|" + (E.prox[0] ? E.prox[0].id : "-"); }
+  function filaProg(P, lista, agora, base) {
+    var ol = h("ol", { "class": "pg-fila" }), dia = base;
+    lista.forEach(function (x) {
+      if (x.dia !== dia) { ol.appendChild(h("li", { "class": "pg-sep", text: rotuloDia(P, x.dia) })); dia = x.dia; }
+      ol.appendChild(h("li", { "class": "pg-q t-" + x.tipo }, [
+        h("span", { "class": "pg-qh", text: horaTxt(x.a) }),
+        h("span", { "class": "pg-qt" }, [h("b", { text: x.titulo }), x.quem ? h("small", { text: x.quem }) : null]),
+        h("em", { text: "em " + falta(x.a - agora) })
+      ]));
+    });
+    return ol;
+  }
+  function cardVivo(compacto) {
+    var P = programa(), agora = Date.now(), E = estadoProg(P, agora), hoje = diaDe(agora);
+    progChave = (E.atual ? E.atual.id : "-") + "|" + (E.prox[0] ? E.prox[0].id : "-");
+    var w = h("section", { "class": "card pg-vivo" + (compacto ? " compacto o2" : ""), "data-c": compacto ? "1" : "0", "aria-live": "polite" });
+    if (!P.itens.length) {
+      w.appendChild(h("h2", { text: "Programação do evento" }));
+      w.appendChild(h("p", { "class": "muted", text: "A programação ainda não foi publicada." }));
+      return w;
+    }
+    var n = compacto ? 2 : 4, fila, base = hoje;
+    if (E.atual) {
+      var x = E.atual, pct = Math.max(2, Math.min(100, Math.round((agora - x.a) / (x.b - x.a) * 100)));
+      w.classList.add("ao-vivo");
+      w.appendChild(h("p", { "class": "pg-tag" }, [h("i", { "class": "pulso", "aria-hidden": "true" }), "Acontecendo agora"]));
+      w.appendChild(h("h2", { "class": "pg-t", text: x.titulo }));
+      w.appendChild(h("p", { "class": "pg-sub" }, [h("b", { text: horaTxt(x.a) + " às " + horaTxt(x.b) }), x.quem ? " · " + x.quem : null, x.local ? " · " + x.local : null]));
+      var bar = h("div", { "class": "prog pg-bar", role: "img", "aria-label": pct + "% concluído" }, [h("i")]);
+      bar.firstChild.style.width = pct + "%";
+      w.appendChild(bar);
+      w.appendChild(h("p", { "class": "meta", text: "Termina em " + falta(x.b - agora) + "." }));
+      fila = E.prox.slice(0, n); base = x.dia;
+    } else if (!E.prox.length) {
+      w.appendChild(h("p", { "class": "pg-tag fim", text: "Evento encerrado" }));
+      w.appendChild(h("h2", { "class": "pg-t", text: "O AOM 2026 terminou" }));
+      w.appendChild(h("p", { "class": "muted", text: "Obrigado a toda a equipe!" }));
+      return w;
+    } else {
+      var nx = E.prox[0], antes = agora < P.itens[0].a;
+      var intervalo = !antes && nx.dia === hoje && P.itens.some(function (y) { return y.dia === hoje && y.b <= agora; });
+      w.appendChild(h("p", { "class": "pg-tag espera", text: antes ? "Começa em " + falta(nx.a - agora) : intervalo ? "Intervalo" : "Por hoje é só" }));
+      w.appendChild(h("h2", { "class": "pg-t", text: (antes ? "Primeiro: " : "Próximo: ") + nx.titulo }));
+      w.appendChild(h("p", { "class": "pg-sub" }, [h("b", { text: (nx.dia !== hoje ? rotuloDia(P, nx.dia) + ", " : "Hoje, ") + horaTxt(nx.a) }), nx.quem ? " · " + nx.quem : null, nx.local ? " · " + nx.local : null]));
+      if (!antes) w.appendChild(h("p", { "class": "meta", text: "Começa em " + falta(nx.a - agora) + "." }));
+      fila = E.prox.slice(1, n + 1); base = nx.dia;
+    }
+    if (fila.length) {
+      w.appendChild(h("h3", { text: "A seguir" }));
+      w.appendChild(filaProg(P, fila, agora, base));
+    }
+    if (compacto) w.appendChild(botaoLink("Ver a programação completa", function () { irPara("cron"); }));
+    return w;
+  }
+  function linhaProg(P, x, E, agora) {
+    var cls = "pg-it t-" + x.tipo, tag = null;
+    if (E.atual && E.atual.id === x.id) { cls += " agora"; tag = h("span", { "class": "pg-et vivo" }, [h("i", { "class": "pulso", "aria-hidden": "true" }), "Agora"]); }
+    else if (x.b <= agora) cls += " passou";
+    else if (E.prox[0] && E.prox[0].id === x.id) { cls += " prox"; tag = h("span", { "class": "pg-et", text: "A seguir" }); }
+    var tipo = TIPOS.filter(function (t) { return t[0] === x.tipo; })[0];
+    var tl = tipo && x.tipo !== "outro" && semAcento(tipo[1]) !== semAcento(x.titulo) ? tipo[1] : "";
+    var info = [tl, x.local].filter(Boolean).join(" · ");
+    return h("li", { "class": cls }, [
+      h("span", { "class": "pg-h" }, [h("b", { text: horaTxt(x.a) }), h("small", { text: horaTxt(x.b) })]),
+      h("div", { "class": "pg-c" }, [
+        tag,
+        h("b", { "class": "pg-ti", text: x.titulo }),
+        x.quem ? h("span", { "class": "pg-quem", text: x.quem }) : null,
+        info ? h("span", { "class": "pg-tipo", text: info }) : null,
+        nomeAdmin() ? h("button", { type: "button", "class": "link pg-ed", text: "Editar ou remover", onclick: function () { comAdmin(function () { abrirProg(x); }); } }) : null
+      ])
+    ]);
+  }
+  function progBruto() { var p = C("programa") || {}; return { nota: p.nota || "", dias: (p.dias || []).slice(), itens: (p.itens || []).slice() }; }
+  function abrirProg(x) {
+    if (!camOk()) { toast("Falta atualizar o script da planilha para salvar a programação.", true); return; }
+    var novo = !x, P = programa(), corpo = h("div", { "class": "form" });
+    function lbl(t, id) { corpo.appendChild(h("label", { "class": "lbl", "for": id, text: t })); }
+    lbl("Dia", "pg-dia");
+    var dia = h("select", { id: "pg-dia" }, P.dias.map(function (d) { return h("option", { value: d.id, text: d.rotulo + (d.titulo ? " · " + d.titulo : "") }); }));
+    dia.value = novo ? (state.progDia || (P.dias[0] && P.dias[0].id) || "") : x.dia; corpo.appendChild(dia);
+    var ini = h("input", { id: "pg-ini", type: "time", step: "300" }), fim = h("input", { id: "pg-fim", type: "time", step: "300" });
+    ini.value = novo ? "" : x.ini; fim.value = novo ? "" : x.fim;
+    corpo.appendChild(h("div", { "class": "pg-2" }, [
+      h("div", null, [h("label", { "class": "lbl", "for": "pg-ini", text: "Começa" }), ini]),
+      h("div", null, [h("label", { "class": "lbl", "for": "pg-fim", text: "Termina" }), fim])
+    ]));
+    corpo.appendChild(h("p", { "class": "meta", text: "Sem horário de término, vale até o próximo item do dia." }));
+    function txt(t, id, v, ph, max, lista) {
+      lbl(t, id);
+      var el = h("input", { id: id, type: "text", maxlength: String(max), placeholder: ph || "", list: lista ? id + "-l" : null, autocomplete: "off" });
+      el.value = v || ""; corpo.appendChild(el);
+      if (lista) corpo.appendChild(h("datalist", { id: id + "-l" }, lista.map(function (o) { return h("option", { value: o }); })));
+      return el;
+    }
+    var ti = txt("O que acontece", "pg-ti", novo ? "" : x.titulo, "Ex.: Resultados do ano", 90);
+    var qm = txt("Quem apresenta (opcional)", "pg-qm", novo ? "" : x.quem, "Ex.: Vinícius Santos", 90);
+    var lc = txt("Local (opcional)", "pg-lc", novo ? "" : x.local, "Ex.: Salão principal", 60, opcoes(P.itens, "local"));
+    lbl("Tipo", "pg-tp");
+    var tp = h("select", { id: "pg-tp" }, TIPOS.map(function (t) { return h("option", { value: t[0], text: t[1] }); }));
+    tp.value = novo ? "palestra" : x.tipo; corpo.appendChild(tp);
+    corpo.appendChild(h("div", { "class": "btns" }, [
+      h("button", { type: "button", "class": "btn ghost", text: "Cancelar", onclick: fecharSheet }),
+      h("button", { type: "button", "class": "btn", text: novo ? "Adicionar" : "Salvar", onclick: function () {
+        var a = ini.value, b = fim.value, t = ti.value.trim();
+        if (!/^\d{2}:\d{2}$/.test(a)) { ini.focus(); toast("Escolha o horário de início.", true); return; }
+        if (b && b <= a) { fim.focus(); toast("O término precisa ser depois do início.", true); return; }
+        if (!t) { ti.focus(); toast("Escreva o que acontece nesse horário.", true); return; }
+        var item = { id: novo ? "p" + Date.now().toString(36) : x.id, dia: dia.value, ini: a, fim: b, titulo: t, quem: qm.value.trim(), local: lc.value.trim(), tipo: tp.value };
+        exigirNome(function () {
+          fecharSheet();
+          var R = progBruto();
+          if (novo) R.itens.push(item); else R.itens = R.itens.map(function (y) { return y.id === x.id ? item : y; });
+          state.progDia = item.dia;
+          salvarCont("programa", R, novo ? "Incluído na programação" : "Programação atualizada");
+        });
+      } })
+    ]));
+    if (!novo) {
+      var zona = h("div", { "class": "apagar" });
+      var des = function (conf) {
+        zona.textContent = "";
+        if (!conf) zona.appendChild(h("button", { type: "button", "class": "link danger", text: "Remover da programação", onclick: function () { des(true); } }));
+        else {
+          zona.appendChild(h("p", { "class": "meta", text: "Remover “" + x.titulo + "” da programação para todos?" }));
+          zona.appendChild(h("div", { "class": "btns" }, [
+            h("button", { type: "button", "class": "btn ghost", text: "Não remover", onclick: function () { des(false); } }),
+            h("button", { type: "button", "class": "btn danger", text: "Sim, remover", onclick: function () { exigirNome(function () {
+              fecharSheet();
+              var R = progBruto(); R.itens = R.itens.filter(function (y) { return y.id !== x.id; });
+              salvarCont("programa", R, "Removido da programação");
+            }); } })
+          ]));
+        }
+      };
+      des(false); corpo.appendChild(zona);
+    }
+    abrirSheet(novo ? "Incluir na programação" : "Editar a programação", novo ? null : rotuloDia(P, x.dia) + ", " + x.ini, corpo);
+    if (novo) setTimeout(function () { ini.focus(); }, 50);
+  }
+  function abrirNotaProg() {
+    if (!camOk()) { toast("Falta atualizar o script da planilha para salvar a programação.", true); return; }
+    abrirEditor({
+      titulo: "Aviso da programação", sub: "Aparece em destaque acima dos horários. Deixe vazio para esconder.",
+      campos: [{ k: "nota", rot: "Texto", ta: true, rows: 3, valor: progBruto().nota, max: 300 }],
+      aplicar: function (v) { var R = progBruto(); R.nota = v.nota.trim(); salvarCont("programa", R, "Aviso atualizado"); }
+    });
+  }
   function telaCron() {
-    var w = h("div", { "class": "stack" });
-    w.appendChild(h("p", { "class": "muted", text: "Tudo recolhido para não pesar. Toque para abrir." }));
+    var w = h("div", { "class": "stack pg" });
+    var P = programa(), agora = Date.now(), E = estadoProg(P, agora), hoje = diaDe(agora);
+    w.appendChild(cardVivo(false));
+    if (P.nota || nomeAdmin()) w.appendChild(h("div", { "class": "pg-nota" + (P.nota ? "" : " vazia") }, [
+      P.nota ? h("p", { text: P.nota }) : null,
+      nomeAdmin() ? h("button", { type: "button", "class": "link", text: P.nota ? "Editar este aviso" : "Escrever um aviso sobre a programação", onclick: function () { comAdmin(abrirNotaProg); } }) : null
+    ]));
+    if (P.dias.length) {
+      var padrao = P.dias.some(function (d) { return d.id === hoje; }) ? hoje : E.atual ? E.atual.dia : E.prox[0] ? E.prox[0].dia : P.dias[P.dias.length - 1].id;
+      var sel = state.progDia && P.dias.some(function (d) { return d.id === state.progDia; }) ? state.progDia : padrao;
+      w.appendChild(h("h2", { "class": "sec", text: "Programação" }));
+      var barra = h("div", { "class": "filters", role: "tablist" });
+      P.dias.forEach(function (d) {
+        var on = d.id === sel;
+        barra.appendChild(h("button", { type: "button", "class": "fchip" + (on ? " on" : ""), role: "tab", "aria-selected": String(on), onclick: function () { state.progDia = d.id; render(); } },
+          [d.rotulo + (d.titulo ? " · " + d.titulo : ""), d.id === hoje ? h("span", { text: "Hoje" }) : null]));
+      });
+      w.appendChild(barra);
+      var doDia = P.itens.filter(function (x) { return x.dia === sel; });
+      var ol = h("ol", { "class": "pg-lista" });
+      doDia.forEach(function (x) { ol.appendChild(linhaProg(P, x, E, agora)); });
+      w.appendChild(doDia.length ? ol : h("p", { "class": "empty pad", text: "Nada programado para este dia." }));
+    }
+    if (nomeAdmin()) w.appendChild(h("button", { type: "button", "class": "btn ghost pg-add", text: "+ Incluir na programação", onclick: function () { comAdmin(function () { abrirProg(null); }); } }));
+    if (admin()) { var rp = botaoRestaurar(["programa"], "programação"); if (rp) w.appendChild(rp); }
+
+    w.appendChild(h("h2", { "class": "sec pg-bast", text: "Bastidores da equipe" }));
+    w.appendChild(h("p", { "class": "muted", text: "Roteiro interno do staff. Tudo recolhido para não pesar. Toque para abrir." }));
     var dias = C("dias").map(function (d, i) {
       var ul = h("ul", { "class": "bul" }); (d.itens || []).forEach(function (x) { ul.appendChild(h("li", { text: x })); });
       return acordeao("d" + i, d.data + " · " + d.titulo, [ul, nomeAdmin() ? botaoLink("Editar ou remover este dia", function () { comAdmin(function () { abrirDia(i); }); }) : null]);
     });
-    w.appendChild(h("h2", { "class": "sec", text: "Dia a dia" }));
+    w.appendChild(h("h3", { "class": "pg-h3", text: "Dia a dia" }));
     dias.forEach(function (x) { w.appendChild(x); });
     if (nomeAdmin()) w.appendChild(botaoLink("Adicionar dia", function () { comAdmin(function () { abrirDia(null); }); }));
-    w.appendChild(h("h2", { "class": "sec", text: "Roteiro hora a hora" }));
+    w.appendChild(h("h3", { "class": "pg-h3", text: "Roteiro hora a hora" }));
     var rot = C("roteiro");
     w.appendChild(h("p", { "class": "muted", text: rot.nota || "" }));
     if (nomeAdmin()) w.appendChild(botaoLink("Editar o texto acima", function () { comAdmin(abrirNotaRoteiro); }));
@@ -1458,7 +1676,7 @@ window.startApp = function (D) {
 
   var TELAS = { inicio: telaInicio, tarefas: telaTarefas, camisas: telaCamisas, equipe: telaEquipe, avisos: telaAvisos, cron: telaCron };
   window.AomAviso.config({ inicio: D.evento.inicio });
-  var NAV = [["inicio", "Início"], ["tarefas", "Tarefas"], ["camisas", "Camisetas"], ["equipe", "Equipe"], ["avisos", "Avisos"], ["cron", "Cronograma"]];
+  var NAV = [["inicio", "Início"], ["tarefas", "Tarefas"], ["camisas", "Camisetas"], ["equipe", "Equipe"], ["avisos", "Avisos"], ["cron", "Programação"]];
 
   function renderNav() {
     var nav = $("nav"); nav.textContent = "";
@@ -1516,10 +1734,10 @@ window.startApp = function (D) {
       }
       var tela = TELAS[state.view]();
       if ((state.view === "equipe" || state.view === "cron" || state.view === "avisos") && !admin()) {
-        if (nomeAdmin()) tela.insertBefore(h("section", { "class": "card" }, [
+        if (nomeAdmin()) { var cAdm = h("section", { "class": "card full" }, [
           h("p", { "class": "muted", text: "Para editar, criar ou apagar nesta página, entre como administrador." }),
           h("button", { type: "button", "class": "btn", text: "Entrar como administrador", onclick: function () { abrirPin(null, true); } })
-        ]), tela.firstChild);
+        ]); if (state.view === "cron") tela.appendChild(cAdm); else tela.insertBefore(cAdm, tela.firstChild); }
         else tela.appendChild(h("p", { "class": "muted pad", text: state.me ? "Esta página é editada pelos administradores. Para entrar como administrador, toque no seu nome no topo e escolha Kaio ou Vini." : "Para editar, toque em “Quem é você?” no topo e escolha o seu nome. Esta página é editada pelos administradores." }));
       }
       v.appendChild(tela);
@@ -1552,6 +1770,11 @@ window.startApp = function (D) {
   catch (e) { try { LS.removeItem("aom-local"); } catch (x) {} carregarBase(); }
   if (state.modo === "sync") { state.temCache = carregarCache(); if (state.temCache) { state.dadosPlanilha = true; state.chaveDados = chaveCache(); } }
   contagem(); setInterval(contagem, 60000);
+  setInterval(function () {
+    if (document.hidden || (state.view !== "inicio" && state.view !== "cron") || sheetAberto() || digitando()) return;
+    if (chaveProg() !== progChave) { render(); return; }
+    [].forEach.call(document.querySelectorAll(".pg-vivo"), function (el) { el.parentNode.replaceChild(cardVivo(el.getAttribute("data-c") === "1"), el); });
+  }, 15000);
   render();
   if (state.modo === "sync") {
     sincronizar();
