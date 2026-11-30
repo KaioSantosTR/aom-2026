@@ -391,7 +391,7 @@ window.startApp = function (D) {
       });
     }
     if (pode) { desenharSeg(); corpo.appendChild(seg); }
-    else corpo.appendChild(h("p", { "class": "desc", text: t.status + (prot ? ". Tarefa dos administradores (Kaio e Vini)." : t.status === "Decidir" ? ". Esse ponto ainda precisa de uma decisão." : ". Para atualizar, assuma a tarefa.") }));
+    else corpo.appendChild(h("p", { "class": "desc", text: t.status + (prot ? ". Só os administradores atualizam esta tarefa." : t.status === "Decidir" ? ". Esse ponto ainda precisa de uma decisão." : ". Para atualizar, assuma a tarefa.") }));
 
     corpo.appendChild(h("label", { "class": "lbl", text: "Responsável" }));
     var acoes = h("div", { "class": "mini" });
@@ -509,10 +509,10 @@ window.startApp = function (D) {
     if (adm) {
       corpo.appendChild(chipsResp(draft.resp));
       privada = h("input", { type: "checkbox", id: "n-priv" });
-      corpo.appendChild(h("label", { "class": "chk", "for": "n-priv" }, [privada, h("span", { text: "Só Kaio e Vini enxergam esta tarefa" })]));
+      corpo.appendChild(h("label", { "class": "chk", "for": "n-priv" }, [privada, h("span", { text: "Só os administradores enxergam esta tarefa" })]));
     } else {
       corpo.appendChild(h("p", { "class": "desc", text: "Você (" + eu().nome + ")" }));
-      corpo.appendChild(h("p", { "class": "meta", text: "A tarefa fica no seu nome. Para dar uma tarefa a outra pessoa, fale com o Kaio ou o Vini." }));
+      corpo.appendChild(h("p", { "class": "meta", text: "A tarefa fica no seu nome. Para dar uma tarefa a outra pessoa, fale com um administrador (Kaio, Vini ou um coordenador)." }));
     }
     corpo.appendChild(h("div", { "class": "btns" }, [
       h("button", { type: "button", "class": "btn ghost", text: "Cancelar", onclick: fecharSheet }),
@@ -555,7 +555,7 @@ window.startApp = function (D) {
   }
   function feito(t) { return t.status === "Feito"; }
   function meu(t) { var e = eu(); return !!e && (t.resp.indexOf(e.nome) >= 0 || t.resp.indexOf("Todos") >= 0); }
-  function protegida(t) { return !!t.adm || t.resp.some(function (n) { return (D.admins || []).indexOf(n) >= 0; }); }
+  function protegida(t) { return !!t.adm || t.resp.some(function (n) { return (D.gestores || D.admins || []).indexOf(n) >= 0; }); }
   var FILTROS = [
     ["pend", "Pendentes", function (t) { return !feito(t); }],
     ["minhas", "Minhas", function (t) { return !feito(t) && meu(t); }],
@@ -1826,7 +1826,7 @@ window.startApp = function (D) {
           h("p", { "class": "muted", text: "Para editar, criar ou apagar nesta página, entre como administrador." }),
           h("button", { type: "button", "class": "btn", text: "Entrar como administrador", onclick: function () { abrirPin(null, true); } })
         ]); if (state.view === "cron") tela.appendChild(cAdm); else tela.insertBefore(cAdm, tela.firstChild); }
-        else tela.appendChild(h("p", { "class": "muted pad", text: state.me ? "Esta página é editada pelos administradores. Para entrar como administrador, toque no seu nome no topo e escolha Kaio ou Vini." : "Para editar, toque em “Quem é você?” no topo e escolha o seu nome. Esta página é editada pelos administradores." }));
+        else tela.appendChild(h("p", { "class": "muted pad", text: state.me ? "Esta página é editada pelos administradores: Kaio, Vini e os coordenadores (Sara, Bruno, Marcel e Geórgia)." : "Para editar, toque em “Quem é você?” no topo e escolha o seu nome. Esta página é editada pelos administradores." }));
       }
       v.appendChild(tela);
       if (foco && $(foco)) { var fe = $(foco); fe.focus({ preventScroll: true }); if (pos !== null) try { fe.setSelectionRange(pos, pos); } catch (x) {} }
