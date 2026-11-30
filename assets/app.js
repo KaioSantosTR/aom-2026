@@ -1594,6 +1594,91 @@ window.startApp = function (D) {
       : h("button", { type: "button", "class": "cam-btn", "aria-label": "Marcar a camiseta de " + p.nome + " como entregue", text: "Entregar", onclick: function () { marcarCamisa(p, true); } });
     return h("div", { "class": "cam-row" + (ok ? " ok" : "") }, [info, bt]);
   }
+  function ordTam(a, b) { return (TAM.indexOf(a) + 1 || 99) - (TAM.indexOf(b) + 1 || 99); }
+  function abrirImpressaoCam() {
+    var L = listaCam(), corpo = h("div", { "class": "form" });
+    function sel(t, id, ops, v) {
+      corpo.appendChild(h("label", { "class": "lbl", "for": id, text: t }));
+      var el = h("select", { id: id }, ops.map(function (o) { return h("option", { value: o[0], text: o[1] }); }));
+      el.value = v; corpo.appendChild(el); return el;
+    }
+    var nF = L.filter(function (p) { return !entregue(p); }).length, nH = L.filter(function (p) { return p.quarto; }).length;
+    var quem = sel("Quem entra na lista", "im-quem", [["todos", "Todos (" + L.length + ")"], ["falta", "Só quem ainda não pegou (" + nF + ")"], ["hosp", "Só quem tem quarto (" + nH + ")"], ["fora", "Só quem não tem quarto (" + (L.length - nH) + ")"]], "todos");
+    var fil = sel("Filial", "im-fil", [["", "Todas as filiais"]].concat(opcoes(L, "filial").map(function (f) { return [f, f]; })), state.camFilial || "");
+    var ord = sel("Ordem", "im-ord", [["nome", "Por nome"], ["quarto", "Por quarto (quem tem quarto primeiro)"], ["filial", "Por filial"]], "nome");
+    corpo.appendChild(h("p", { "class": "meta", text: "Vai abrir a janela de impressão. Para gerar o arquivo, escolha “Salvar como PDF” como impressora e papel A4." }));
+    corpo.appendChild(h("div", { "class": "btns" }, [
+      h("button", { type: "button", "class": "btn ghost", text: "Cancelar", onclick: fecharSheet }),
+      h("button", { type: "button", "class": "btn", text: "Gerar PDF", onclick: function () {
+        var o = { quem: quem.value, filial: fil.value, ordem: ord.value };
+        fecharSheet(); imprimirCam(o);
+      } })
+    ]));
+    abrirSheet("Gerar PDF da relação", "Lista para imprimir em A4, com tamanhos e quarto.", corpo);
+  }
+  function imprimirCam(o) {
+    var L = listaCam().filter(function (p) {
+      if (o.filial && p.filial !== o.filial) return false;
+      if (o.quem === "falta") return !entregue(p);
+      if (o.quem === "hosp") return !!p.quarto;
+      if (o.quem === "fora") return !p.quarto;
+      return true;
+    });
+    if (!L.length) { toast("Ninguém nessa seleção.", true); return; }
+    function nm(a, b) { return semAcento(a.nome) < semAcento(b.nome) ? -1 : 1; }
+    L.sort(function (a, b) {
+      if (o.ordem === "quarto") { if (!!a.quarto !== !!b.quarto) return a.quarto ? -1 : 1; var d = Number(a.quarto || 0) - Number(b.quarto || 0); if (d) return d; }
+      if (o.ordem === "filial") { var fa = semAcento(a.filial || "~"), fb = semAcento(b.filial || "~"); if (fa !== fb) return fa < fb ? -1 : 1; }
+      return nm(a, b);
+    });
+    var comQ = L.filter(function (p) { return p.quarto; }).length, ret = L.filter(entregue).length;
+    function tams(k) {
+      var c = {}; L.forEach(function (p) { var t = p[k] || "-"; c[t] = (c[t] || 0) + 1; });
+      return Object.keys(c).sort(ordTam).map(function (t) { return t + ": " + c[t]; }).join("   ");
+    }
+    var titulo = { todos: "Todas as pessoas", falta: "Quem ainda não pegou", hosp: "Quem tem quarto", fora: "Quem não tem quarto" }[o.quem] + (o.filial ? " · " + o.filial : "");
+    var tb = h("tbody");
+    var grupo = null;
+    L.forEach(function (p, i) {
+      if (o.ordem === "filial" && (p.filial || "Sem filial") !== grupo) { grupo = p.filial || "Sem filial"; tb.appendChild(h("tr", { "class": "im-g" }, [h("td", { colspan: "7", text: grupo })])); }
+      var r = state.cam[p.id], ok = entregue(p);
+      tb.appendChild(h("tr", null, [
+        h("td", { "class": "im-n", text: String(i + 1) }),
+        h("td", { "class": "im-nome" }, [h("b", { text: p.nome }), p.area ? h("small", { text: p.area }) : null]),
+        h("td", { text: o.ordem === "filial" ? (p.origem || "") : (p.filial || "–") }),
+        p.quarto ? h("td", { "class": "im-q", text: "Quarto " + p.quarto }) : h("td", { "class": "im-sem", text: "Sem quarto" }),
+        h("td", { "class": "im-tam", text: p.polo || "–" }),
+        h("td", { "class": "im-tam", text: p.tee || "–" }),
+        h("td", { "class": "im-ret" }, ok ? [h("span", { "class": "im-box ok", text: "✓" }), r && r.em ? h("small", { text: r.em }) : null] : [h("span", { "class": "im-box" })])
+      ]));
+    });
+    var doc = h("div", { id: "impressao" }, [
+      h("div", { "class": "im-cab" }, [
+        h("div", null, [h("p", { "class": "im-ev", text: "AOM 2026 · Annual Operations Meeting" }), h("h1", { text: "Relação de camisetas" }), h("p", { "class": "im-sub", text: titulo })]),
+        h("p", { "class": "im-data", text: "Gerado em " + agoraTxt() + (eu() ? " por " + eu().nome : "") })
+      ]),
+      h("div", { "class": "im-res" }, [
+        h("span", null, [h("b", { text: String(L.length) }), " pessoas"]),
+        h("span", null, [h("b", { text: String(comQ) }), " com quarto"]),
+        h("span", null, [h("b", { text: String(L.length - comQ) }), " sem quarto"]),
+        h("span", null, [h("b", { text: String(ret) }), ret === 1 ? " já retirou" : " já retiraram"])
+      ]),
+      h("p", { "class": "im-tams" }, [h("b", { text: "Polo  " }), tams("polo")]),
+      h("p", { "class": "im-tams" }, [h("b", { text: "Camiseta  " }), tams("tee")]),
+      h("table", { "class": "im-t" }, [
+        h("thead", null, [h("tr", null, [h("th", { text: "Nº" }), h("th", { text: "Nome" }), h("th", { text: o.ordem === "filial" ? "Origem" : "Filial" }), h("th", { text: "Quarto" }), h("th", { text: "Polo" }), h("th", { text: "Camiseta" }), h("th", { text: "Retirou" })])]),
+        tb
+      ])
+    ]);
+    var velho = $("impressao"); if (velho) velho.parentNode.removeChild(velho);
+    document.body.appendChild(doc);
+    var tit = document.title;
+    document.title = "AOM 2026 - Relacao de camisetas";
+    document.body.classList.add("imprimindo");
+    var limpar = function () { window.removeEventListener("afterprint", limpar); document.title = tit; };
+    window.addEventListener("afterprint", limpar);
+    window.print();
+  }
   function telaCamisas() {
     var w = h("div", { "class": "cam" });
     var L = listaCam();
@@ -1633,7 +1718,10 @@ window.startApp = function (D) {
     var chk = h("input", { type: "checkbox", id: "cam-falta" });
     chk.checked = state.camFalta;
     w.appendChild(h("div", { "class": "cam-tools" }, [busca, fsel, h("label", { "class": "chk", "for": "cam-falta" }, [chk, h("span", { text: "Mostrar só quem ainda não pegou" })]),
-      h("button", { type: "button", "class": "btn ghost cam-add", text: "+ Adicionar pessoa", onclick: function () { abrirPessoaCam(null); } })]));
+      h("div", { "class": "cam-acoes" }, [
+        h("button", { type: "button", "class": "btn ghost cam-add", text: "+ Adicionar pessoa", onclick: function () { abrirPessoaCam(null); } }),
+        h("button", { type: "button", "class": "btn ghost cam-pdf", text: "Gerar PDF (A4)", onclick: function () { abrirImpressaoCam(); } })
+      ])]));
     var info = h("p", { "class": "meta cam-n", role: "status" });
     var lista = h("div", { "class": "cam-lista" });
     w.appendChild(info); w.appendChild(lista);
