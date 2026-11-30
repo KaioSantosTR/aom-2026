@@ -194,6 +194,7 @@ window.startApp = function (D) {
     state.tasks = deLinhas(r.linhas || []);
     state.avisos = (r.avisos || []).map(function (x) { x.custom = true; return x; });
     state.cam = r.camisetas || {};
+    decifrarNovas();
   }
   function carregarCache() {
     try { var c = JSON.parse(SS.getItem(chaveCache()) || "null"); if (c && c.linhas) { aplicarDados(c); return true; } } catch (e) {}
@@ -1188,19 +1189,155 @@ window.startApp = function (D) {
   }
 
   /* ---------- camisetas ---------- */
-  state.cam = {}; state.camPend = {}; state.camGrupo = "todos"; state.camFalta = true; state.camBusca = "";
-  if (state.modo === "local") { try { state.cam = JSON.parse(LS.getItem("aom-cam") || "{}"); } catch (e) {} }
+  state.cam = {}; state.camPend = {}; state.camGrupo = "todos"; state.camFalta = true; state.camBusca = ""; state.camFilial = "";
+  if (state.modo === "local") { try { state.cam = JSON.parse(LS.getItem("aom-cam") || "{}"); } catch (e) {} setTimeout(decifrarNovas, 0); }
   var TAM = ["PP", "P", "M", "G", "GG", "XG", "G1", "G2", "G3"];
   function semAcento(s) { return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
   function pessoaCurta(nome) { var p = String(nome).trim().split(/\s+/); return p.length > 1 ? p[0] + " " + p[p.length - 1].charAt(0).toUpperCase() + "." : p[0]; }
   function entregue(p) { var r = state.cam[p.id]; return !!(r && r.e); }
   function camOk() { return state.modo === "local" || state.versaoScript === null || state.versaoScript >= 8; }
   function nomeCurto(rot) { return byRotulo[rot] ? byRotulo[rot].nome : rot; }
+  var camChave = null, camDec = {};
+  function b64e(buf) { var s = ""; new Uint8Array(buf).forEach(function (b) { s += String.fromCharCode(b); }); return btoa(s); }
+  function b64d(s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); }
+  function chaveCam() {
+    if (camChave) return camChave;
+    var code = ""; try { code = window.sessionStorage.getItem("aom-code") || ""; } catch (e) {}
+    var enc = new TextEncoder();
+    camChave = crypto.subtle.importKey("raw", enc.encode(code), "PBKDF2", false, ["deriveKey"]).then(function (base) {
+      return crypto.subtle.deriveKey({ name: "PBKDF2", salt: enc.encode("aom-2026-camisetas"), iterations: 100000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    });
+    return camChave;
+  }
+  function cifrar(obj) {
+    return chaveCam().then(function (k) {
+      var iv = crypto.getRandomValues(new Uint8Array(12));
+      return crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, k, new TextEncoder().encode(JSON.stringify(obj))).then(function (ct) {
+        var u = new Uint8Array(12 + ct.byteLength); u.set(iv, 0); u.set(new Uint8Array(ct), 12); return b64e(u);
+      });
+    });
+  }
+  function decifrar(s) {
+    return chaveCam().then(function (k) {
+      var u = b64d(s);
+      return crypto.subtle.decrypt({ name: "AES-GCM", iv: u.slice(0, 12) }, k, u.slice(12)).then(function (b) { return JSON.parse(new TextDecoder().decode(b)); });
+    });
+  }
+  function decifrarNovas() {
+    var falta = Object.keys(state.cam || {}).filter(function (id) { var r = state.cam[id]; return id.charAt(0) === "n" && r && r.d && !camDec[r.d]; });
+    if (!falta.length) return;
+    Promise.all(falta.map(function (id) {
+      var d = state.cam[id].d;
+      return decifrar(d).then(function (o) { camDec[d] = o; }, function () { camDec[d] = { erro: true }; });
+    })).then(function () { if (!sheetAberto() && !digitando()) render(); });
+  }
+  function listaCam() {
+    var extras = [];
+    Object.keys(state.cam || {}).forEach(function (id) {
+      var r = state.cam[id], o = r && r.d ? camDec[r.d] : null;
+      if (id.charAt(0) !== "n" || !o || o.erro) return;
+      extras.push({ id: id, extra: true, nome: o.nome || "", origem: o.origem || "", filial: o.filial || "", area: o.area || "", quarto: o.quarto || "", polo: o.polo || "", tee: o.tee || "" });
+    });
+    return (D.camisetas || []).concat(extras);
+  }
+  function opcoes(lista, k) {
+    var c = {}; lista.forEach(function (p) { if (p[k]) c[p[k]] = 1; });
+    return Object.keys(c).sort(function (a, b) { return semAcento(a) < semAcento(b) ? -1 : 1; });
+  }
+  function abrirPessoaCam(p) {
+    var novo = !p, L = listaCam();
+    if (!camOk()) { toast("Falta atualizar o script da planilha para salvar.", true); return; }
+    var corpo = h("div", { "class": "form" });
+    function lbl(t, id) { corpo.appendChild(h("label", { "class": "lbl", "for": id, text: t })); }
+    function txt(t, id, v, ph, lista) {
+      lbl(t, id);
+      var el = h("input", { id: id, type: "text", maxlength: "90", placeholder: ph || "", list: lista ? id + "-l" : null, autocomplete: "off" });
+      el.value = v || ""; corpo.appendChild(el);
+      if (lista) corpo.appendChild(h("datalist", { id: id + "-l" }, lista.map(function (x) { return h("option", { value: x }); })));
+      return el;
+    }
+    function sel(t, id, v, ops) {
+      lbl(t, id);
+      var el = h("select", { id: id }, ops.map(function (o) { return h("option", { value: o[0], text: o[1] }); }));
+      el.value = v || ""; corpo.appendChild(el);
+      return el;
+    }
+    var nm = txt("Nome completo", "pc-nome", novo ? "" : p.nome, "Ex.: Ana Paula Souza");
+    var og = sel("Origem", "pc-orig", novo ? "R. Filial" : p.origem, [["R. Filial", "R. Filial"], ["R. Revenda", "R. Revenda"]]);
+    var fl = txt("Filial", "pc-fil", novo ? "" : p.filial, "Comece a digitar para ver as filiais", opcoes(L, "filial"));
+    var ar = txt("Área de atuação", "pc-area", novo ? "" : p.area, "Ex.: Implantação & Treinamento", opcoes(L, "area"));
+    var qt = txt("Quarto (se estiver hospedado)", "pc-q", novo ? "" : p.quarto, "Deixe vazio se não estiver hospedado");
+    qt.setAttribute("inputmode", "numeric"); qt.setAttribute("maxlength", "4");
+    var tams = [["", "Escolha"]].concat(TAM.map(function (t) { return [t, t]; }));
+    var po = sel("Tamanho da polo", "pc-polo", novo ? "" : p.polo, tams);
+    var te = sel("Tamanho da camiseta", "pc-tee", novo ? "" : p.tee, tams);
+    corpo.appendChild(h("p", { "class": "meta", text: "Na planilha fica só o nome curto (ex.: Ana S.). Os demais dados vão protegidos pelo código de acesso do painel." }));
+    corpo.appendChild(h("div", { "class": "btns" }, [
+      h("button", { type: "button", "class": "btn ghost", text: "Cancelar", onclick: fecharSheet }),
+      h("button", { type: "button", "class": "btn", text: novo ? "Adicionar" : "Salvar", onclick: function () {
+        var nome = nm.value.trim().replace(/\s+/g, " "), q = qt.value.trim();
+        if (nome.split(" ").length < 2) { nm.focus(); toast("Escreva o nome e o sobrenome.", true); return; }
+        if (q && !/^\d{1,4}$/.test(q)) { qt.focus(); toast("O quarto precisa ser só o número.", true); return; }
+        if (!po.value || !te.value) { toast("Escolha os tamanhos da polo e da camiseta.", true); return; }
+        if (L.some(function (x) { return x.id !== (p && p.id) && semAcento(x.nome) === semAcento(nome); })) { nm.focus(); toast("Essa pessoa já está na lista.", true); return; }
+        var dados = { nome: nome, origem: og.value, filial: fl.value.trim(), area: ar.value.trim(), quarto: q, polo: po.value, tee: te.value };
+        exigirNome(function () { fecharSheet(); salvarPessoaCam(novo ? null : p, dados); });
+      } })
+    ]));
+    if (!novo) {
+      var zona = h("div", { "class": "apagar" });
+      var des = function (conf) {
+        zona.textContent = "";
+        if (!conf) zona.appendChild(h("button", { type: "button", "class": "link danger", text: "Remover esta pessoa da lista", onclick: function () { des(true); } }));
+        else {
+          zona.appendChild(h("p", { "class": "meta", text: "Remover " + p.nome + " da lista para todos?" }));
+          zona.appendChild(h("div", { "class": "btns" }, [
+            h("button", { type: "button", "class": "btn ghost", text: "Não remover", onclick: function () { des(false); } }),
+            h("button", { type: "button", "class": "btn danger", text: "Sim, remover", onclick: function () { exigirNome(function () { fecharSheet(); removerPessoaCam(p); }); } })
+          ]));
+        }
+      };
+      des(false); corpo.appendChild(zona);
+    }
+    abrirSheet(novo ? "Adicionar pessoa" : "Editar pessoa", novo ? "Para quem não está na relação de camisetas." : "Incluída pelo painel.", corpo);
+    if (novo) setTimeout(function () { nm.focus(); }, 50);
+  }
+  function salvarPessoaCam(p, dados) {
+    var id = p ? p.id : "n" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+    var quem = eu().rotulo, antes = state.cam[id], e = !!(antes && antes.e);
+    cifrar(dados).then(function (d) {
+      camDec[d] = dados;
+      state.cam[id] = { e: e, por: antes ? antes.por : quem, em: antes ? antes.em : agoraTxt(), d: d }; state.camPend[id] = true;
+      render();
+      if (state.modo === "local") { delete state.camPend[id]; LS.setItem("aom-cam", JSON.stringify(state.cam)); render(); toast("Salvo neste aparelho"); return; }
+      toast("Salvando...");
+      return enviar({ por: quem, camiseta: { id: id, entregue: e, pessoa: pessoaCurta(dados.nome), dados: d } }).then(function (r) {
+        if (!r || !r.ok) throw new Error(r && r.erro || "falha");
+        delete state.camPend[id];
+        if (r.camiseta) state.cam[id] = r.camiseta;
+        if (!sheetAberto()) render();
+        toast(p ? "Dados atualizados" : pessoaCurta(dados.nome) + " entrou na lista");
+      });
+    }).catch(function () {
+      delete state.camPend[id];
+      if (antes) state.cam[id] = antes; else delete state.cam[id];
+      render(); toast("Não consegui salvar. Confira a internet e tente de novo.", true);
+    });
+  }
+  function removerPessoaCam(p) {
+    var antes = state.cam[p.id];
+    delete state.cam[p.id]; render();
+    if (state.modo === "local") { LS.setItem("aom-cam", JSON.stringify(state.cam)); toast("Removido neste aparelho"); return; }
+    enviar({ por: eu().rotulo, camiseta: { id: p.id, apagar: true } }).then(function (r) {
+      if (!r || !r.ok) throw new Error("falha");
+      toast(pessoaCurta(p.nome) + " saiu da lista");
+    }).catch(function () { state.cam[p.id] = antes; render(); toast("Não consegui remover. Tente de novo.", true); });
+  }
   function marcarCamisa(p, val) {
     if (!camOk()) { toast("Falta atualizar o script da planilha para salvar as entregas.", true); return; }
     exigirNome(function () {
       var quem = eu().rotulo, antes = state.cam[p.id];
-      state.cam[p.id] = { e: val, por: quem, em: agoraTxt() }; state.camPend[p.id] = true;
+      state.cam[p.id] = { e: val, por: quem, em: agoraTxt(), d: antes && antes.d }; state.camPend[p.id] = true;
       render();
       if (state.modo === "local") {
         delete state.camPend[p.id]; LS.setItem("aom-cam", JSON.stringify(state.cam)); render();
@@ -1210,7 +1347,7 @@ window.startApp = function (D) {
       enviar({ por: quem, camiseta: { id: p.id, entregue: val, pessoa: pessoaCurta(p.nome) } }).then(function (r) {
         if (!r || !r.ok) throw new Error(r && r.erro || "falha");
         delete state.camPend[p.id];
-        if (r.camiseta) state.cam[p.id] = r.camiseta;
+        if (r.camiseta) { if (!r.camiseta.d && antes && antes.d) r.camiseta.d = antes.d; state.cam[p.id] = r.camiseta; }
         if (!sheetAberto()) render();
         toast(val ? "✓ " + pessoaCurta(p.nome) + " pegou a camiseta" : "Entrega desfeita");
       }).catch(function () {
@@ -1229,8 +1366,10 @@ window.startApp = function (D) {
     var info = h("div", { "class": "cam-info" }, [
       h("b", { text: p.nome }),
       h("span", { "class": "cam-meta" }, [p.quarto ? h("em", { "class": "cam-hosp", text: "Quarto " + p.quarto }) : h("em", { "class": "cam-fora", text: "Não hospedado" }), p.origem ? " " + p.origem : null]),
-      h("span", { "class": "cam-tam" }, [h("i", { text: "Polo " + (p.polo || "-") }), h("i", { text: "Camiseta " + (p.tee || "-") })]),
-      ok && r ? h("span", { "class": "cam-por" }, [pend ? "Salvando..." : "Entregue" + (r.por ? " por " + nomeCurto(r.por) : "") + (r.em ? ", " + r.em : "")]) : null
+      p.filial || p.area ? h("span", { "class": "cam-fil" }, [p.filial ? h("b", { text: p.filial }) : null, p.filial && p.area ? " · " : null, p.area || null]) : null,
+      h("span", { "class": "cam-tam" }, [h("i", { text: "Polo " + (p.polo || "-") }), h("i", { text: "Camiseta " + (p.tee || "-") }), p.extra ? h("i", { "class": "cam-novo", text: "Incluído no painel" }) : null]),
+      ok && r ? h("span", { "class": "cam-por" }, [pend ? "Salvando..." : "Entregue" + (r.por ? " por " + nomeCurto(r.por) : "") + (r.em ? ", " + r.em : "")]) : null,
+      p.extra ? h("button", { type: "button", "class": "link cam-ed", text: "Editar ou remover", onclick: function () { abrirPessoaCam(p); } }) : null
     ]);
     var bt = ok
       ? h("button", { type: "button", "class": "cam-btn ok", "aria-label": "Entregue para " + p.nome + ". Toque para desfazer.", onclick: function () { desfazerCamisa(p); } }, [icon("ok"), h("span", { text: "Entregue" })])
@@ -1239,17 +1378,21 @@ window.startApp = function (D) {
   }
   function telaCamisas() {
     var w = h("div", { "class": "cam" });
-    var L = D.camisetas || [];
+    var L = listaCam();
     if (!L.length) { w.appendChild(h("p", { "class": "empty pad", text: "A relação de camisetas ainda não foi carregada." })); return w; }
-    var hosp = L.filter(function (p) { return p.quarto; }), fora = L.filter(function (p) { return !p.quarto; });
+    var TL = L;
+    if (state.camFilial && !L.some(function (p) { return p.filial === state.camFilial; })) state.camFilial = "";
     var feitos = L.filter(entregue).length, falta = L.length - feitos;
+    var hospT = L.filter(function (p) { return p.quarto; }), foraT = L.filter(function (p) { return !p.quarto; });
+    if (state.camFilial) L = L.filter(function (p) { return p.filial === state.camFilial; });
+    var hosp = L.filter(function (p) { return p.quarto; }), fora = L.filter(function (p) { return !p.quarto; });
     function n(lista) { return lista.filter(entregue).length + "/" + lista.length; }
     w.appendChild(cartao("Entrega das camisetas", null, [
-      progresso(feitos, L.length),
-      h("p", { "class": "muted", text: feitos + " de " + L.length + " pessoas já pegaram." + (falta ? " Faltam " + falta + "." : " Todo mundo pegou!") }),
+      progresso(feitos, TL.length),
+      h("p", { "class": "muted", text: feitos + " de " + TL.length + " pessoas já pegaram." + (falta ? " Faltam " + falta + "." : " Todo mundo pegou!") }),
       h("div", { "class": "cam-res" }, [
-        h("div", null, [h("b", { text: n(hosp) }), h("span", { text: "Hospedados" })]),
-        h("div", null, [h("b", { text: n(fora) }), h("span", { text: "Não hospedados" })])
+        h("div", null, [h("b", { text: n(hospT) }), h("span", { text: "Hospedados" })]),
+        h("div", null, [h("b", { text: n(foraT) }), h("span", { text: "Não hospedados" })])
       ])
     ]));
     if (!camOk()) w.appendChild(h("section", { "class": "card cam-alerta" }, [h("p", { text: nomeAdmin()
@@ -1262,11 +1405,17 @@ window.startApp = function (D) {
         onclick: function () { state.camGrupo = g[0]; render(); } }, [g[1], h("span", { text: String(g[2].filter(function (p) { return !entregue(p); }).length) })]));
     });
     w.appendChild(barra);
-    var busca = h("input", { type: "search", id: "cam-busca", placeholder: "Buscar pelo nome ou número do quarto", autocomplete: "off", enterkeyhint: "search", "aria-label": "Buscar pelo nome ou número do quarto" });
+    var busca = h("input", { type: "search", id: "cam-busca", placeholder: "Buscar por nome, filial ou quarto", autocomplete: "off", enterkeyhint: "search", "aria-label": "Buscar por nome, filial ou número do quarto" });
     busca.value = state.camBusca;
+    var fsel = h("select", { id: "cam-filial", "aria-label": "Filtrar por filial" }, [h("option", { value: "", text: "Todas as filiais" })].concat(opcoes(TL, "filial").map(function (f) {
+      return h("option", { value: f, text: f + " (" + TL.filter(function (p) { return p.filial === f; }).length + ")" });
+    })));
+    fsel.value = state.camFilial || "";
+    fsel.addEventListener("change", function () { state.camFilial = fsel.value; render(); });
     var chk = h("input", { type: "checkbox", id: "cam-falta" });
     chk.checked = state.camFalta;
-    w.appendChild(h("div", { "class": "cam-tools" }, [busca, h("label", { "class": "chk", "for": "cam-falta" }, [chk, h("span", { text: "Mostrar só quem ainda não pegou" })])]));
+    w.appendChild(h("div", { "class": "cam-tools" }, [busca, fsel, h("label", { "class": "chk", "for": "cam-falta" }, [chk, h("span", { text: "Mostrar só quem ainda não pegou" })]),
+      h("button", { type: "button", "class": "btn ghost cam-add", text: "+ Adicionar pessoa", onclick: function () { abrirPessoaCam(null); } })]));
     var info = h("p", { "class": "meta cam-n", role: "status" });
     var lista = h("div", { "class": "cam-lista" });
     w.appendChild(info); w.appendChild(lista);
@@ -1274,7 +1423,7 @@ window.startApp = function (D) {
       var q = semAcento(state.camBusca).trim();
       var base = state.camGrupo === "hosp" ? hosp : state.camGrupo === "fora" ? fora : L;
       var itens = base.filter(function (p) {
-        if (q) return /^\d+$/.test(q) ? p.quarto === q : semAcento(p.nome).indexOf(q) >= 0;
+        if (q) return /^\d+$/.test(q) ? p.quarto === q : (semAcento(p.nome).indexOf(q) >= 0 || semAcento(p.filial).indexOf(q) >= 0);
         return !state.camFalta || !entregue(p) || state.camPend[p.id];
       });
       var porQuarto = state.camGrupo === "hosp";
@@ -1284,7 +1433,7 @@ window.startApp = function (D) {
       });
       info.textContent = itens.length ? itens.length + (itens.length === 1 ? " pessoa" : " pessoas") + (q && state.camFalta ? ". Na busca aparece também quem já pegou." : "") : "";
       lista.textContent = "";
-      if (!itens.length) lista.appendChild(h("p", { "class": "empty pad", text: q ? "Ninguém encontrado com essa busca." : state.camFalta ? "Todo mundo deste grupo já pegou a camiseta." : "Ninguém neste grupo." }));
+      if (!itens.length) lista.appendChild(h("p", { "class": "empty pad", text: q ? "Ninguém encontrado com essa busca. Se a pessoa não está na lista, toque em + Adicionar pessoa." : state.camFalta ? "Todo mundo deste grupo já pegou a camiseta." : "Ninguém neste grupo." }));
       var ultimo = null;
       itens.forEach(function (p) {
         if (porQuarto && p.quarto !== ultimo) { ultimo = p.quarto; lista.appendChild(h("h3", { "class": "cam-q", text: "Quarto " + p.quarto })); }
@@ -1300,7 +1449,7 @@ window.startApp = function (D) {
       var c = {}; faltam.forEach(function (p) { if (p[k]) c[p[k]] = (c[p[k]] || 0) + 1; });
       return Object.keys(c).sort(function (a, b) { return (TAM.indexOf(a) + 1 || 99) - (TAM.indexOf(b) + 1 || 99); }).map(function (t) { return h("span", { "class": "cam-chip" }, [h("b", { text: t }), " " + c[t]]); });
     }
-    w.appendChild(acordeao("cam-tam", "Falta entregar, por tamanho", [h("div", { "class": "cam-tams" }, [
+    w.appendChild(acordeao("cam-tam", "Falta entregar, por tamanho" + (state.camFilial ? " (" + state.camFilial + ")" : ""), [h("div", { "class": "cam-tams" }, [
       h("h3", { text: "Polo" }), h("div", { "class": "cam-chips" }, contar("polo")),
       h("h3", { text: "Camiseta" }), h("div", { "class": "cam-chips" }, contar("tee"))
     ])], faltam.length + (faltam.length === 1 ? " pessoa" : " pessoas")));
