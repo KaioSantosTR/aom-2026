@@ -4,32 +4,40 @@ window.AomAviso = (function () {
   var FONTE = '"Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif, "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji"';
   var cache = {};
   var cfg = { inicio: "" };
-  var FIGS = { "1": { src: "assets/img/mascote.webp", peek: true }, "2": { src: "assets/img/thom-2.webp" }, "3": { src: "assets/img/thom-3.webp" }, "4": { src: "assets/img/thom-4.webp" }, "5": { src: "assets/img/thom-5.webp" }, "6": { src: "assets/img/thom-6.webp" } };
-  var FZ = 600, FZ_MIN = 460, ZONA = 10, LN = 684, RODAPE = 110;
+  var FIGS = {
+    "1": { src: "assets/img/thom-1.webp", lado: true, l: 0.516, t: 0.029 }, "2": { src: "assets/img/thom-2.webp", lado: true, l: 0.423, t: 0.169 },
+    "3": { src: "assets/img/thom-3.webp" }, "4": { src: "assets/img/thom-4.webp" },
+    "5": { src: "assets/img/thom-5.webp", lado: true, l: 0.421, t: 0.089 }, "6": { src: "assets/img/thom-6.webp" },
+    "7": { src: "assets/img/thom-7.webp", lado: true, l: 0.419, t: 0.385 }, "8": { src: "assets/img/thom-8.webp", lado: true, l: 0.321, t: 0.408 }
+  };
+  var FZ = 600, FZ_MIN = 460, ZONA = 10, LN = 684, RODAPE = 110, C_MIN = 380, C_MAX = 520, C_LARG = 400, C_GAP = 24;
   function figura(a) {
     if (!(a && a.fig)) return Promise.resolve(null);
     var f = FIGS[a.fig] || FIGS["1"];
-    return img(f.src).then(function (i) { return { im: i, peek: !!f.peek }; }).catch(function () { return null; });
+    return img(f.src).then(function (i) { return { im: i, lado: !!f.lado, l: f.l || 0, t: f.t || 0 }; }).catch(function () { return null; });
   }
-  function sobra(f) { return f.peek ? 46 : -12; }
+  function sobra(f) { return Math.round(f.t * FZ) + 30; }
   function geo(f, fz, H) {
-    if (f.peek) return { x: S - fz, y: H - fz, w: fz, h: fz, topo: H - fz + ZONA, ln: LN };
-    var k = Math.min(fz * 0.97 / f.im.height, fz * 0.55 / f.im.width), w = f.im.width * k, h = f.im.height * k, x = S - 30 - w;
-    return { x: x, y: H - h, w: w, h: h, topo: H - h + ZONA, ln: Math.min(LN, Math.floor(x - 106)) };
+    return { x: S - fz, y: H - fz, w: fz, h: fz, lado: true, topo: H - fz + f.t * fz + ZONA, precisa: fz - f.t * fz - ZONA, ln: Math.min(LN, Math.floor(S - fz + f.l * fz - 102)) };
   }
-  function rodape(ctx, im, H, fz) {
-    fz = fz || FZ;
+  function centro(f, fim) {
+    var h = Math.max(C_MIN, Math.min(C_MAX, S - fim - C_GAP)), k = h / f.im.height;
+    if (f.im.width * k > C_LARG) k = C_LARG / f.im.width;
+    var w = f.im.width * k; h = f.im.height * k;
+    var H = Math.max(S, fim + C_GAP + h);
+    return { x: (S - w) / 2, y: H - h, w: w, h: h, H: H, lado: false };
+  }
+  function rodape(ctx, im, H, g) {
     var tw = im[1].width * 36 / im[1].height;
     ctx.fillStyle = "#9db0c7"; ctx.font = "500 22px " + FONTE;
-    if (im[3]) {
+    if (g && g.lado) {
       ctx.drawImage(im[1], 78, H - 60, tw, 36);
       ctx.fillText("|  AOM 2026  |  Campinas/SP", 78 + tw + 18, H - 34);
-      var g = geo(im[3], fz, H);
-      ctx.drawImage(im[3].im, g.x, g.y, g.w, g.h);
     } else {
       ctx.fillText("AOM 2026  |  Campinas/SP", 78, H - 34);
       ctx.drawImage(im[1], 1002 - tw, H - 60, tw, 36);
     }
+    if (g) ctx.drawImage(im[3].im, g.x, g.y, g.w, g.h);
   }
   var SO_LINK = /^\s*https?:\/\/\S+\s*$/i;
 
@@ -186,8 +194,9 @@ window.AomAviso = (function () {
         var c = caixa(m, a.regra[1], w);
         return { w: w, ls: c.ls, h: Math.max(126, 50 + c.alt + 28) };
       }
-      var H = S, R = regra(924), fz = FZ;
+      var H = S, R = regra(924), fz = FZ, gf = null;
       if (!im[3]) H = Math.max(S, ry + R.h + RODAPE);
+      else if (!im[3].lado) { gf = centro(im[3], ry + R.h); H = gf.H; }
       else {
         var so = sobra(im[3]);
         if (H - colFim + so < FZ_MIN) H = colFim + FZ_MIN - so;
@@ -199,6 +208,7 @@ window.AomAviso = (function () {
           if (ry + R.h + RODAPE <= H) break;
           H = ry + R.h + RODAPE;
         }
+        gf = geo(im[3], fz, H);
       }
       var ctx = preparar(canvas, H, K);
       fundo(ctx, H);
@@ -243,7 +253,7 @@ window.AomAviso = (function () {
       ctx.fillStyle = "#e0471a"; ctx.fillRect(78, ry + 14, 8, R.h - 28);
       ctx.fillStyle = "#f0b23c"; ctx.font = CX.r; ctx.fillText(a.regra[0], 110, ry + 46);
       escreverCaixa(ctx, R.ls, 110, ry + 52);
-      rodape(ctx, im, H, fz);
+      rodape(ctx, im, H, gf);
       return canvas;
     });
   }
@@ -308,14 +318,16 @@ window.AomAviso = (function () {
         });
         return L;
       }
-      var H, L;
+      var H, L, gf = null;
       if (!im[3]) { L = montar(0, W); H = Math.max(S, L.fim + 130); }
+      else if (!im[3].lado) { L = montar(0, W); gf = centro(im[3], L.fim); H = gf.H; }
       else {
         var g0 = geo(im[3], FZ, S);
         for (var n = 0; n <= blocos.length; n++) {
-          var Ln = montar(n, g0.ln), Hn = Math.max(S, Ln.fim + RODAPE, Ln.cheio + g0.h - ZONA);
+          var Ln = montar(n, g0.ln), Hn = Math.max(S, Ln.fim + RODAPE, Ln.cheio + g0.precisa);
           if (!L || Hn < H) { H = Hn; L = Ln; }
         }
+        gf = geo(im[3], FZ, H);
       }
 
       var ctx = preparar(canvas, H, K);
@@ -387,7 +399,7 @@ window.AomAviso = (function () {
         escreverCaixa(ctx, D.dl, 110, D.y + (a.dr ? 52 : 16));
       }
 
-      rodape(ctx, im, H);
+      rodape(ctx, im, H, gf);
       return canvas;
     });
   }

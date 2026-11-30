@@ -26,6 +26,7 @@ window.startApp = function (D) {
     tarefas: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5L7.5 17"/></svg>',
     equipe: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M17 14.2c2.3.3 4 2.1 4 4.8"/></svg>',
     cron: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
+    camisas: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5 3.5 6.5 2 11l3.2 1.4L7 11v9.5h10V11l1.8 1.4L22 11l-1.5-4.5L15 3.5c-.6 1.6-1.6 2.5-3 2.5s-2.4-.9-3-2.5z"/></svg>',
     avisos: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4a1 1 0 0 0 1 1h2l8 4V5L7 9H5a1 1 0 0 0-1 1z"/><path d="M18.5 9a4 4 0 0 1 0 6"/></svg>',
     ok: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
   };
@@ -176,7 +177,7 @@ window.startApp = function (D) {
   }
   var sincronizando = false;
   state.salvando = 0; state.mudancas = 0; state.versaoScript = null;
-  var VERSAO_SCRIPT = 7;
+  var VERSAO_SCRIPT = 8;
   function enviar(corpo) {
     state.salvando++; state.mudancas++; renderConn();
     var fim = function (ok) { state.salvando--; if (ok) marcarSalvo(); renderConn(); if (!state.salvando) setTimeout(sincronizar, 400); };
@@ -192,6 +193,7 @@ window.startApp = function (D) {
     setCont(r.conteudo || {});
     state.tasks = deLinhas(r.linhas || []);
     state.avisos = (r.avisos || []).map(function (x) { x.custom = true; return x; });
+    state.cam = r.camisetas || {};
   }
   function carregarCache() {
     try { var c = JSON.parse(SS.getItem(chaveCache()) || "null"); if (c && c.linhas) { aplicarDados(c); return true; } } catch (e) {}
@@ -216,9 +218,9 @@ window.startApp = function (D) {
         if (antes[t.id] !== chaveTarefa(t) && !state.pend[t.id]) state.salvos[t.id] = { em: Date.now(), por: t.por, meu: !!eu() && t.por === eu().rotulo };
       });
       state.dadosPlanilha = true; state.chaveDados = chave;
-      try { SS.setItem(chaveCache(), JSON.stringify({ linhas: r.linhas, avisos: r.avisos || [], conteudo: r.conteudo || {} })); } catch (e) {}
+      try { SS.setItem(chaveCache(), JSON.stringify({ linhas: r.linhas, avisos: r.avisos || [], conteudo: r.conteudo || {}, camisetas: r.camisetas || {} })); } catch (e) {}
       state.ultimaSync = new Date(); state.erroSync = false;
-      if (!sheetAberto()) render(); else renderBanner();
+      if (!sheetAberto() && !digitando()) render(); else renderBanner();
     }).catch(function () { state.erroSync = true; renderBanner(); renderConn(); })
       .then(function () { sincronizando = false; });
   }
@@ -283,6 +285,7 @@ window.startApp = function (D) {
 
   /* ---------- sheet (janela inferior) ---------- */
   function sheetAberto() { return !$("sheet").hidden; }
+  function digitando() { var a = document.activeElement; return !!(a && a.tagName === "INPUT" && a.type === "search" && a.value); }
   function fecharSheet() { var s = $("sheet"); s.hidden = true; s.textContent = ""; document.body.classList.remove("noscroll"); }
   function abrirSheet(titulo, sub, corpo) {
     var s = $("sheet"); s.textContent = "";
@@ -979,7 +982,8 @@ window.startApp = function (D) {
     } })]);
   }
 
-  var THOM = [["1", "Espiando", "assets/img/mascote.webp"], ["2", "Sorrindo", "assets/img/thom-2.webp"], ["3", "Animado", "assets/img/thom-3.webp"], ["4", "Sapeca", "assets/img/thom-4.webp"], ["5", "Curioso", "assets/img/thom-5.webp"], ["6", "Com a camisa", "assets/img/thom-6.webp"]];
+  var THOM = [["1", "Espiando", 1], ["2", "Sorrindo", 1], ["3", "Animado", 0], ["4", "Sapeca", 0], ["5", "Curioso", 1], ["6", "Com a camisa", 0], ["7", "Comendo", 1], ["8", "Happy hour", 1]];
+  var THOM_ZOOM = { "1": 1.03, "2": 1.2, "5": 1.1, "7": 1.62, "8": 1.47 };
   function seletorFig(ini, aoMudar) {
     var box = h("div", { "class": "figsel" });
     var chk = h("input", { type: "checkbox", id: "fig-on" });
@@ -987,14 +991,18 @@ window.startApp = function (D) {
     var sel = THOM.some(function (t) { return t[0] === ini.fig; }) ? ini.fig : "1";
     var grade = h("div", { "class": "thom-grid", role: "radiogroup", "aria-label": "Escolha o Thom" });
     var bts = THOM.map(function (t) {
-      var b = h("button", { type: "button", "class": "thom-op", role: "radio", onclick: function () { sel = t[0]; marcar(); aoMudar(); } },
-        [h("img", { src: t[2], alt: "", loading: "lazy" }), h("span", { text: t[1] })]);
+      var im = h("img", { src: "assets/img/thom-" + t[0] + ".webp", alt: "", loading: "lazy" });
+      if (t[2]) { var z = Math.round((THOM_ZOOM[t[0]] || 1) * 100) + "%"; im.style.width = z; im.style.height = z; }
+      var b = h("button", { type: "button", "class": "thom-op" + (t[2] ? " lado" : ""), role: "radio", onclick: function () { sel = t[0]; marcar(); aoMudar(); } },
+        [h("span", { "class": "mini" }, [im]), h("span", { text: t[1] })]);
       grade.appendChild(b); return b;
     });
-    var dica = h("p", { "class": "meta", text: "Escolha o Thom. Ele aparece no canto de baixo, à direita." });
+    var dica = h("p", { "class": "meta" });
     function marcar() {
       grade.hidden = dica.hidden = !chk.checked;
       bts.forEach(function (b, i) { b.setAttribute("aria-checked", String(THOM[i][0] === sel)); });
+      var lado = THOM.some(function (t) { return t[0] === sel && t[2]; });
+      dica.textContent = lado ? "Este Thom fica no canto de baixo, à direita, e o texto se ajusta ao lado dele." : "Este Thom fica centralizado embaixo do texto, e o logo da Thomson Reuters vai para a direita.";
     }
     chk.addEventListener("change", function () { marcar(); aoMudar(); });
     box.appendChild(h("label", { "class": "chk", "for": "fig-on" }, [chk, h("span", { text: "Inserir o Thom no anúncio" })]));
@@ -1179,9 +1187,129 @@ window.startApp = function (D) {
     });
   }
 
-  var TELAS = { inicio: telaInicio, tarefas: telaTarefas, equipe: telaEquipe, avisos: telaAvisos, cron: telaCron };
+  /* ---------- camisetas ---------- */
+  state.cam = {}; state.camPend = {}; state.camGrupo = "todos"; state.camFalta = true; state.camBusca = "";
+  if (state.modo === "local") { try { state.cam = JSON.parse(LS.getItem("aom-cam") || "{}"); } catch (e) {} }
+  var TAM = ["PP", "P", "M", "G", "GG", "XG", "G1", "G2", "G3"];
+  function semAcento(s) { return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
+  function pessoaCurta(nome) { var p = String(nome).trim().split(/\s+/); return p.length > 1 ? p[0] + " " + p[p.length - 1].charAt(0).toUpperCase() + "." : p[0]; }
+  function entregue(p) { var r = state.cam[p.id]; return !!(r && r.e); }
+  function camOk() { return state.modo === "local" || state.versaoScript === null || state.versaoScript >= 8; }
+  function nomeCurto(rot) { return byRotulo[rot] ? byRotulo[rot].nome : rot; }
+  function marcarCamisa(p, val) {
+    if (!camOk()) { toast("Falta atualizar o script da planilha para salvar as entregas.", true); return; }
+    exigirNome(function () {
+      var quem = eu().rotulo, antes = state.cam[p.id];
+      state.cam[p.id] = { e: val, por: quem, em: agoraTxt() }; state.camPend[p.id] = true;
+      render();
+      if (state.modo === "local") {
+        delete state.camPend[p.id]; LS.setItem("aom-cam", JSON.stringify(state.cam)); render();
+        toast(val ? "Entrega marcada neste aparelho" : "Entrega desfeita neste aparelho"); return;
+      }
+      toast("Salvando...");
+      enviar({ por: quem, camiseta: { id: p.id, entregue: val, pessoa: pessoaCurta(p.nome) } }).then(function (r) {
+        if (!r || !r.ok) throw new Error(r && r.erro || "falha");
+        delete state.camPend[p.id];
+        if (r.camiseta) state.cam[p.id] = r.camiseta;
+        if (!sheetAberto()) render();
+        toast(val ? "✓ " + pessoaCurta(p.nome) + " pegou a camiseta" : "Entrega desfeita");
+      }).catch(function () {
+        delete state.camPend[p.id];
+        if (antes) state.cam[p.id] = antes; else delete state.cam[p.id];
+        render(); toast("Não consegui salvar. Confira a internet e tente de novo.", true);
+      });
+    });
+  }
+  function desfazerCamisa(p) {
+    var r = state.cam[p.id] || {};
+    confirmar("Desfazer a entrega?", p.nome + " volta para a lista de quem ainda não pegou." + (r.por ? " A entrega foi marcada por " + nomeCurto(r.por) + (r.em ? ", " + r.em : "") + "." : ""), "Sim, desfazer", function () { marcarCamisa(p, false); });
+  }
+  function linhaCam(p) {
+    var ok = entregue(p), r = state.cam[p.id], pend = state.camPend[p.id];
+    var info = h("div", { "class": "cam-info" }, [
+      h("b", { text: p.nome }),
+      h("span", { "class": "cam-meta" }, [p.quarto ? h("em", { "class": "cam-hosp", text: "Quarto " + p.quarto }) : h("em", { "class": "cam-fora", text: "Não hospedado" }), p.origem ? " " + p.origem : null]),
+      h("span", { "class": "cam-tam" }, [h("i", { text: "Polo " + (p.polo || "-") }), h("i", { text: "Camiseta " + (p.tee || "-") })]),
+      ok && r ? h("span", { "class": "cam-por" }, [pend ? "Salvando..." : "Entregue" + (r.por ? " por " + nomeCurto(r.por) : "") + (r.em ? ", " + r.em : "")]) : null
+    ]);
+    var bt = ok
+      ? h("button", { type: "button", "class": "cam-btn ok", "aria-label": "Entregue para " + p.nome + ". Toque para desfazer.", onclick: function () { desfazerCamisa(p); } }, [icon("ok"), h("span", { text: "Entregue" })])
+      : h("button", { type: "button", "class": "cam-btn", "aria-label": "Marcar a camiseta de " + p.nome + " como entregue", text: "Entregar", onclick: function () { marcarCamisa(p, true); } });
+    return h("div", { "class": "cam-row" + (ok ? " ok" : "") }, [info, bt]);
+  }
+  function telaCamisas() {
+    var w = h("div", { "class": "cam" });
+    var L = D.camisetas || [];
+    if (!L.length) { w.appendChild(h("p", { "class": "empty pad", text: "A relação de camisetas ainda não foi carregada." })); return w; }
+    var hosp = L.filter(function (p) { return p.quarto; }), fora = L.filter(function (p) { return !p.quarto; });
+    var feitos = L.filter(entregue).length, falta = L.length - feitos;
+    function n(lista) { return lista.filter(entregue).length + "/" + lista.length; }
+    w.appendChild(cartao("Entrega das camisetas", null, [
+      progresso(feitos, L.length),
+      h("p", { "class": "muted", text: feitos + " de " + L.length + " pessoas já pegaram." + (falta ? " Faltam " + falta + "." : " Todo mundo pegou!") }),
+      h("div", { "class": "cam-res" }, [
+        h("div", null, [h("b", { text: n(hosp) }), h("span", { text: "Hospedados" })]),
+        h("div", null, [h("b", { text: n(fora) }), h("span", { text: "Não hospedados" })])
+      ])
+    ]));
+    if (!camOk()) w.appendChild(h("section", { "class": "card cam-alerta" }, [h("p", { text: nomeAdmin()
+      ? "Para salvar as entregas, atualize o script da planilha (versão 8): Implantar > Gerenciar implantações > lápis > Versão: Nova versão > Implantar."
+      : "As entregas ainda não podem ser salvas. Avise o Kaio para atualizar a planilha." })]));
+
+    var barra = h("div", { "class": "filters", role: "tablist" });
+    [["todos", "Todos", L], ["hosp", "Hospedados", hosp], ["fora", "Não hospedados", fora]].forEach(function (g) {
+      barra.appendChild(h("button", { type: "button", "class": "fchip" + (state.camGrupo === g[0] ? " on" : ""), role: "tab", "aria-selected": String(state.camGrupo === g[0]),
+        onclick: function () { state.camGrupo = g[0]; render(); } }, [g[1], h("span", { text: String(g[2].filter(function (p) { return !entregue(p); }).length) })]));
+    });
+    w.appendChild(barra);
+    var busca = h("input", { type: "search", id: "cam-busca", placeholder: "Buscar pelo nome ou número do quarto", autocomplete: "off", enterkeyhint: "search", "aria-label": "Buscar pelo nome ou número do quarto" });
+    busca.value = state.camBusca;
+    var chk = h("input", { type: "checkbox", id: "cam-falta" });
+    chk.checked = state.camFalta;
+    w.appendChild(h("div", { "class": "cam-tools" }, [busca, h("label", { "class": "chk", "for": "cam-falta" }, [chk, h("span", { text: "Mostrar só quem ainda não pegou" })])]));
+    var info = h("p", { "class": "meta cam-n", role: "status" });
+    var lista = h("div", { "class": "cam-lista" });
+    w.appendChild(info); w.appendChild(lista);
+    function desenhar() {
+      var q = semAcento(state.camBusca).trim();
+      var base = state.camGrupo === "hosp" ? hosp : state.camGrupo === "fora" ? fora : L;
+      var itens = base.filter(function (p) {
+        if (q) return /^\d+$/.test(q) ? p.quarto === q : semAcento(p.nome).indexOf(q) >= 0;
+        return !state.camFalta || !entregue(p) || state.camPend[p.id];
+      });
+      var porQuarto = state.camGrupo === "hosp";
+      itens.sort(function (a, b) {
+        if (porQuarto) { var d = Number(a.quarto) - Number(b.quarto); if (d) return d; }
+        return semAcento(a.nome) < semAcento(b.nome) ? -1 : 1;
+      });
+      info.textContent = itens.length ? itens.length + (itens.length === 1 ? " pessoa" : " pessoas") + (q && state.camFalta ? ". Na busca aparece também quem já pegou." : "") : "";
+      lista.textContent = "";
+      if (!itens.length) lista.appendChild(h("p", { "class": "empty pad", text: q ? "Ninguém encontrado com essa busca." : state.camFalta ? "Todo mundo deste grupo já pegou a camiseta." : "Ninguém neste grupo." }));
+      var ultimo = null;
+      itens.forEach(function (p) {
+        if (porQuarto && p.quarto !== ultimo) { ultimo = p.quarto; lista.appendChild(h("h3", { "class": "cam-q", text: "Quarto " + p.quarto })); }
+        lista.appendChild(linhaCam(p));
+      });
+    }
+    busca.addEventListener("input", function () { state.camBusca = busca.value; desenhar(); });
+    chk.addEventListener("change", function () { state.camFalta = chk.checked; desenhar(); });
+    desenhar();
+
+    var faltam = L.filter(function (p) { return !entregue(p); });
+    function contar(k) {
+      var c = {}; faltam.forEach(function (p) { if (p[k]) c[p[k]] = (c[p[k]] || 0) + 1; });
+      return Object.keys(c).sort(function (a, b) { return (TAM.indexOf(a) + 1 || 99) - (TAM.indexOf(b) + 1 || 99); }).map(function (t) { return h("span", { "class": "cam-chip" }, [h("b", { text: t }), " " + c[t]]); });
+    }
+    w.appendChild(acordeao("cam-tam", "Falta entregar, por tamanho", [h("div", { "class": "cam-tams" }, [
+      h("h3", { text: "Polo" }), h("div", { "class": "cam-chips" }, contar("polo")),
+      h("h3", { text: "Camiseta" }), h("div", { "class": "cam-chips" }, contar("tee"))
+    ])], faltam.length + (faltam.length === 1 ? " pessoa" : " pessoas")));
+    return w;
+  }
+
+  var TELAS = { inicio: telaInicio, tarefas: telaTarefas, camisas: telaCamisas, equipe: telaEquipe, avisos: telaAvisos, cron: telaCron };
   window.AomAviso.config({ inicio: D.evento.inicio });
-  var NAV = [["inicio", "Início"], ["tarefas", "Tarefas"], ["equipe", "Equipe"], ["avisos", "Avisos"], ["cron", "Cronograma"]];
+  var NAV = [["inicio", "Início"], ["tarefas", "Tarefas"], ["camisas", "Camisetas"], ["equipe", "Equipe"], ["avisos", "Avisos"], ["cron", "Cronograma"]];
 
   function renderNav() {
     var nav = $("nav"); nav.textContent = "";
@@ -1229,6 +1357,7 @@ window.startApp = function (D) {
   }
   function render() {
     var y = window.scrollY;
+    var ae = document.activeElement, foco = ae && ae.id && ae.tagName === "INPUT" ? ae.id : null, pos = foco && ae.type === "search" ? ae.selectionStart : null;
     renderNav(); renderQuem(); renderBanner(); renderRodape();
     var v = $("view"); v.textContent = "";
     try {
@@ -1245,6 +1374,7 @@ window.startApp = function (D) {
         else tela.appendChild(h("p", { "class": "muted pad", text: state.me ? "Esta página é editada pelos administradores. Para entrar como administrador, toque no seu nome no topo e escolha Kaio ou Vini." : "Para editar, toque em “Quem é você?” no topo e escolha o seu nome. Esta página é editada pelos administradores." }));
       }
       v.appendChild(tela);
+      if (foco && $(foco)) { var fe = $(foco); fe.focus({ preventScroll: true }); if (pos !== null) try { fe.setSelectionRange(pos, pos); } catch (x) {} }
     }
     catch (e) {
       v.appendChild(h("div", { "class": "card" }, [
