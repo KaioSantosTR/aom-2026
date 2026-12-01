@@ -996,12 +996,20 @@ window.startApp = function (D) {
     corpo.appendChild(h("label", { "class": "lbl", "for": "ip-dia", text: "Dias" }));
     var dia = h("select", { id: "ip-dia" }, [h("option", { value: "", text: "Os dois dias" })].concat(P.dias.map(function (d) { return h("option", { value: d.id, text: d.rotulo + (d.titulo ? " · " + d.titulo : "") }); })));
     corpo.appendChild(dia);
+    corpo.appendChild(h("label", { "class": "lbl", "for": "ip-per", text: "Período" }));
+    var per = h("select", { id: "ip-per" }, [
+      h("option", { value: "", text: "Dia inteiro" }),
+      h("option", { value: "manha", text: "Só antes do almoço" }),
+      h("option", { value: "tarde", text: "Só depois do almoço" }),
+      h("option", { value: "separado", text: "Antes e depois do almoço, em páginas separadas" })
+    ]);
+    corpo.appendChild(per);
     var chk = h("input", { type: "checkbox", id: "ip-obs" }); chk.checked = true;
     corpo.appendChild(h("label", { "class": "chk", "for": "ip-obs" }, [chk, h("span", { text: "Incluir as observações da equipe e o status do PPT" })]));
     corpo.appendChild(h("p", { "class": "meta", text: "Desmarque para uma versão limpa, para mostrar aos palestrantes. Vai abrir a janela de impressão: escolha “Salvar como PDF” e papel A4." }));
     corpo.appendChild(h("div", { "class": "btns" }, [
       h("button", { type: "button", "class": "btn ghost", text: "Cancelar", onclick: fecharSheet }),
-      h("button", { type: "button", "class": "btn", text: "Gerar PDF", onclick: function () { var o = { dia: dia.value, obs: chk.checked }; fecharSheet(); imprimirProg(o); } })
+      h("button", { type: "button", "class": "btn", text: "Gerar PDF", onclick: function () { var o = { dia: dia.value, per: per.value, obs: chk.checked }; fecharSheet(); imprimirProg(o); } })
     ]));
     abrirSheet("Gerar PDF do cronograma", "Com os horários como estão agora no painel.", corpo);
   }
@@ -1009,8 +1017,16 @@ window.startApp = function (D) {
   function imprimirProg(o) {
     var P = programa(), dias = P.dias.filter(function (d) { return !o.dia || d.id === o.dia; });
     var secoes = [];
+    var partes = o.per === "separado" ? ["manha", "tarde"] : [o.per || ""];
     dias.forEach(function (d) {
-      var its = P.itens.filter(function (x) { return x.dia === d.id; });
+      var todos = P.itens.filter(function (x) { return x.dia === d.id; });
+      var alm = todos.filter(function (x) { return /almo[cç]o/i.test(x.titulo); })[0];
+      partes.forEach(function (pt) { secaoProg(d, todos, alm, pt); });
+    });
+    function secaoProg(d, todos, alm, pt) {
+      var corte = alm ? alm.b : null;
+      if (corte === null && todos.length) { var c = new Date(todos[0].a); c.setHours(13, 0, 0, 0); corte = c.getTime(); }
+      var its = todos.filter(function (x) { return !pt || (pt === "manha" ? x.a < corte : x.a >= corte); });
       if (!its.length) return;
       var tb = h("tbody");
       its.forEach(function (x) {
@@ -1026,21 +1042,21 @@ window.startApp = function (D) {
       });
       var ini = its[0], fim = its[its.length - 1];
       secoes.push(h("section", { "class": "im-dia" + (secoes.length ? " quebra" : "") }, [
-        h("h2", null, [(d.titulo ? d.titulo + " · " : "") + (DIA_LONGO[d.id] || d.rotulo), h("span", { text: horaTxt(ini.a) + " às " + horaTxt(fim.b) + " · " + its.length + " itens" })]),
+        h("h2", null, [(d.titulo ? d.titulo + " · " : "") + (DIA_LONGO[d.id] || d.rotulo) + (pt === "manha" ? " · Manhã" : pt === "tarde" ? " · Tarde" : ""), h("span", { text: horaTxt(ini.a) + " às " + horaTxt(fim.b) + " · " + its.length + " itens" })]),
         h("table", { "class": "im-t im-prog" + (o.obs ? " com-obs" : "") }, [
           h("thead", null, [h("tr", null, [h("th", { text: "Horário" }), h("th", { text: "Duração" }), h("th", { text: "Palestra / atividade" }), h("th", { text: "Palestrantes" }), o.obs ? h("th", { text: "Observações" }) : null, o.obs ? h("th", { text: "PPT" }) : null])]),
           tb
         ])
       ]));
-    });
-    if (!secoes.length) { toast("Nada programado para imprimir.", true); return; }
+    }
+    if (!secoes.length) { toast("Nada programado nesse período.", true); return; }
     var doc = h("div", { id: "impressao" }, [
       h("div", { "class": "im-cab" }, [
         h("div", null, [h("p", { "class": "im-ev", text: "AOM 2026 · Annual Operations Meeting" }), h("h1", { text: "Cronograma do evento" }), h("p", { "class": "im-sub", text: "2 e 3 de dezembro de 2026 · Campinas/SP" + (o.obs ? " · versão da equipe" : "") })]),
         h("p", { "class": "im-data", text: "Gerado em " + agoraTxt() + (eu() ? " por " + eu().nome : "") })
       ])
     ].concat(secoes));
-    imprimirDoc(doc, "AOM 2026 - Cronograma");
+    imprimirDoc(doc, "AOM 2026 - Cronograma" + (o.per === "manha" ? " - Manha" : o.per === "tarde" ? " - Tarde" : ""));
   }
   function telaCron() {
     var w = h("div", { "class": "stack pg" });
