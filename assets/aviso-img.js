@@ -420,10 +420,10 @@ window.AomAviso = (function () {
           fQ: "500 " + Math.round(25 * s) + "px " + FONTE, lhQ: Math.round(33 * s), rows: [] };
         var minH = Math.round(96 * s) + ext * 2, y = topo;
         function alt(r, w) {
-          var tw = w - L.col - 44;
+          var c0 = r.ini ? L.col : 8, tw = w - c0 - 44;
           m.font = L.fT; var tl = quebrar(m, r.titulo, tw);
           m.font = L.fQ; var ql = r.quem ? quebrar(m, r.quem, tw) : [];
-          return { w: w, tl: tl, ql: ql, h: Math.max(minH, L.padY * 2 + tl.length * L.lhT + (ql.length ? Math.round(6 * s) + ql.length * L.lhQ : 0)) };
+          return { w: w, c0: c0, tl: tl, ql: ql, h: Math.max(r.ini ? minH : Math.round(78 * s) + ext * 2, L.padY * 2 + tl.length * L.lhT + (ql.length ? Math.round(6 * s) + ql.length * L.lhQ : 0)) };
         }
         (a.linhas || []).forEach(function (r) {
           var o = alt(r, W);
@@ -474,13 +474,15 @@ window.AomAviso = (function () {
         if (!p) { ctx.strokeStyle = "#1b3b5f"; ctx.lineWidth = 2; ctx.stroke(); }
         ctx.fillStyle = p ? "#e0471a" : "#f0b23c"; ctx.fillRect(X, o.y + 14, 8, o.h - 28);
         var cy = o.y + o.h / 2;
-        ctx.fillStyle = p ? "#ffffff" : "#f0b23c"; ctx.font = "800 " + Math.round(40 * s1) + "px " + FONTE;
-        ctx.fillText(o.r.ini, X + 32, cy + Math.round(4 * s1));
-        ctx.fillStyle = "#9db0c7"; ctx.font = "500 " + Math.round(23 * s1) + "px " + FONTE;
-        ctx.fillText("até " + o.r.fim, X + 32, cy + Math.round(34 * s1));
-        ctx.fillStyle = "rgba(240,178,60,0.28)"; ctx.fillRect(X + L.col, o.y + 18, 2, o.h - 36);
+        if (o.r.ini) {
+          ctx.fillStyle = p ? "#ffffff" : "#f0b23c"; ctx.font = "800 " + Math.round(40 * s1) + "px " + FONTE;
+          ctx.fillText(o.r.ini, X + 32, cy + Math.round(4 * s1));
+          ctx.fillStyle = "#9db0c7"; ctx.font = "500 " + Math.round(23 * s1) + "px " + FONTE;
+          ctx.fillText("até " + o.r.fim, X + 32, cy + Math.round(34 * s1));
+          ctx.fillStyle = "rgba(240,178,60,0.28)"; ctx.fillRect(X + L.col, o.y + 18, 2, o.h - 36);
+        }
         var th = o.tl.length * L.lhT + (o.ql.length ? Math.round(6 * s1) + o.ql.length * L.lhQ : 0);
-        var tx = X + L.col + 26, yy = o.y + (o.h - th) / 2;
+        var tx = X + o.c0 + 26, yy = o.y + (o.h - th) / 2;
         ctx.fillStyle = "#ffffff"; ctx.font = L.fT;
         o.tl.forEach(function (l) { yy += L.lhT; ctx.fillText(l, tx, yy - Math.round(L.lhT * 0.24)); });
         if (o.ql.length) {

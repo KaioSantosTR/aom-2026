@@ -1028,7 +1028,7 @@ window.startApp = function (D) {
       var em = pausa ? (/caf[ée]|coffee/i.test(x.titulo) ? "☕ " : "🍽️ ") : x.tipo === "premiacao" ? "🏆 " : "";
       out.push({ a: x.a, b: x.b, titulo: em + x.titulo, quem: pausa ? "" : x.quem, pausa: pausa });
     });
-    return out.map(function (r) { return { ini: horaTxt(r.a), fim: horaTxt(r.b), titulo: r.titulo, quem: r.quem, pausa: r.pausa }; });
+    return out.map(function (r) { return { ini: r.pausa ? horaTxt(r.a) : "", fim: r.pausa ? horaTxt(r.b) : "", titulo: r.titulo, quem: r.quem, pausa: r.pausa }; });
   }
   function abrirImagemProg() {
     var P = programa(), agora = Date.now(), hoje = diaDe(agora);
