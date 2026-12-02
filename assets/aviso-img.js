@@ -404,7 +404,97 @@ window.AomAviso = (function () {
     });
   }
 
-  function desenhar(canvas, a, escala) { a = preencher(a); var K = escala || 1; return a.grupos ? desenharGuia(canvas, a, K) : desenharPadrao(canvas, a, K); }
+  var FHD = 1920, G_FZ = 520;
+  function desenharGrade(canvas, a, K) {
+    return Promise.all([img("assets/img/aom-logo.png"), img("assets/img/tr-logo.png"), img("assets/img/mandala.png"), figura(a)]).then(function (im) {
+      var m = document.createElement("canvas").getContext("2d");
+      var X = 78, W = 924, H = FHD, f = im[3];
+      m.font = "800 62px " + FONTE;
+      var tit = [];
+      String(a.titulo || "").split("\n").forEach(function (par) { quebrar(m, par, 920).forEach(function (l) { tit.push(l); }); });
+      var topo = 244 + tit.length * 72 + (a.sub ? 26 : -26);
+      function medir(s, ext, Hx) {
+        var g = f && f.lado ? geo(f, G_FZ, Hx) : null;
+        var L = { s: s, gap: Math.round(14 * s), padY: Math.round(22 * s) + ext, col: Math.round(196 * s),
+          fT: "700 " + Math.round(33 * s) + "px " + FONTE, lhT: Math.round(41 * s),
+          fQ: "500 " + Math.round(25 * s) + "px " + FONTE, lhQ: Math.round(33 * s), rows: [] };
+        var minH = Math.round(96 * s) + ext * 2, y = topo;
+        function alt(r, w) {
+          var tw = w - L.col - 44;
+          m.font = L.fT; var tl = quebrar(m, r.titulo, tw);
+          m.font = L.fQ; var ql = r.quem ? quebrar(m, r.quem, tw) : [];
+          return { w: w, tl: tl, ql: ql, h: Math.max(minH, L.padY * 2 + tl.length * L.lhT + (ql.length ? Math.round(6 * s) + ql.length * L.lhQ : 0)) };
+        }
+        (a.linhas || []).forEach(function (r) {
+          var o = alt(r, W);
+          if (g && y + o.h > g.topo) o = alt(r, g.ln);
+          o.r = r; o.y = y; L.rows.push(o); y += o.h + L.gap;
+        });
+        L.fim = L.rows.length ? y - L.gap : topo;
+        L.cabe = L.fim + (f && !f.lado ? C_GAP + C_MIN : RODAPE) <= Hx;
+        return L;
+      }
+      var L = null, SMAX = 1.3;
+      for (var s = SMAX; s >= 0.7; s -= 0.04) { L = medir(s, 0, H); if (L.cabe) break; }
+      if (!L.cabe) { while (!L.cabe && H < 4000) { H += 40; L = medir(0.7, 0, H); } }
+      else if (L.s === SMAX && L.rows.length) {
+        var sobraY = H - L.fim - (f && !f.lado ? C_GAP + C_MAX : RODAPE);
+        var ext = Math.min(18, Math.floor(sobraY / (L.rows.length * 2 + 1)));
+        while (ext > 0) { var L2 = medir(SMAX, ext, H); if (L2.cabe) { L = L2; break; } ext -= 2; }
+      }
+      var gf = null;
+      if (f && f.lado) gf = geo(f, G_FZ, H);
+      else if (f) {
+        var ch = Math.max(C_MIN, Math.min(C_MAX, H - L.fim - C_GAP)), k = ch / f.im.height;
+        if (f.im.width * k > C_LARG) k = C_LARG / f.im.width;
+        gf = { x: (S - f.im.width * k) / 2, y: H - f.im.height * k, w: f.im.width * k, h: f.im.height * k, lado: false };
+      }
+
+      var ctx = preparar(canvas, H, K);
+      fundo(ctx, H);
+      ctx.globalAlpha = 0.14; ctx.drawImage(im[2], 560, -250, 760, 760); ctx.globalAlpha = 1;
+      ctx.fillStyle = "#e0471a"; ctx.fillRect(0, 0, 22, H);
+      ctx.fillStyle = "#f0b23c"; ctx.fillRect(0, H - 70, 22, 70);
+      var lh = 92, lw = im[0].width * lh / im[0].height;
+      ctx.drawImage(im[0], 78, 54, lw, lh);
+      ctx.textBaseline = "alphabetic";
+      ctx.textAlign = "right"; ctx.fillStyle = "#f0b23c"; ctx.font = "700 24px " + FONTE;
+      ctx.fillText(String(a.etiqueta || "").toUpperCase(), 1000, 108);
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#ffffff"; ctx.font = "800 62px " + FONTE;
+      var ty = 244;
+      tit.forEach(function (l) { ctx.fillText(l, X, ty); ty += 72; });
+      if (a.sub) { ctx.fillStyle = "#f0b23c"; ctx.font = "600 27px " + FONTE; ctx.fillText(a.sub, X, ty - 20); }
+
+      var s1 = L.s;
+      L.rows.forEach(function (o) {
+        var p = o.r.pausa;
+        retangulo(ctx, X, o.y, o.w, o.h, 20);
+        ctx.fillStyle = p ? "rgba(224,71,26,0.18)" : "#0a2440"; ctx.fill();
+        if (!p) { ctx.strokeStyle = "#1b3b5f"; ctx.lineWidth = 2; ctx.stroke(); }
+        ctx.fillStyle = p ? "#e0471a" : "#f0b23c"; ctx.fillRect(X, o.y + 14, 8, o.h - 28);
+        var cy = o.y + o.h / 2;
+        ctx.fillStyle = p ? "#ffffff" : "#f0b23c"; ctx.font = "800 " + Math.round(40 * s1) + "px " + FONTE;
+        ctx.fillText(o.r.ini, X + 32, cy + Math.round(4 * s1));
+        ctx.fillStyle = "#9db0c7"; ctx.font = "500 " + Math.round(23 * s1) + "px " + FONTE;
+        ctx.fillText("até " + o.r.fim, X + 32, cy + Math.round(34 * s1));
+        ctx.fillStyle = "rgba(240,178,60,0.28)"; ctx.fillRect(X + L.col, o.y + 18, 2, o.h - 36);
+        var th = o.tl.length * L.lhT + (o.ql.length ? Math.round(6 * s1) + o.ql.length * L.lhQ : 0);
+        var tx = X + L.col + 26, yy = o.y + (o.h - th) / 2;
+        ctx.fillStyle = "#ffffff"; ctx.font = L.fT;
+        o.tl.forEach(function (l) { yy += L.lhT; ctx.fillText(l, tx, yy - Math.round(L.lhT * 0.24)); });
+        if (o.ql.length) {
+          yy += Math.round(6 * s1);
+          ctx.fillStyle = "#c9d6e6"; ctx.font = L.fQ;
+          o.ql.forEach(function (l) { yy += L.lhQ; ctx.fillText(l, tx, yy - Math.round(L.lhQ * 0.24)); });
+        }
+      });
+      rodape(ctx, im, H, gf);
+      return canvas;
+    });
+  }
+
+  function desenhar(canvas, a, escala) { a = preencher(a); var K = escala || 1; return a.linhas ? desenharGrade(canvas, a, K) : a.grupos ? desenharGuia(canvas, a, K) : desenharPadrao(canvas, a, K); }
 
   function texto(a) {
     a = preencher(a);

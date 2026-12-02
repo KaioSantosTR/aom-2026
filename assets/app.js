@@ -1013,20 +1013,86 @@ window.startApp = function (D) {
     ]));
     abrirSheet("Gerar PDF do cronograma", "Com os horários como estão agora no painel.", corpo);
   }
+  function itensPeriodo(P, dia, pt) {
+    var todos = P.itens.filter(function (x) { return x.dia === dia; });
+    if (!pt || !todos.length) return todos;
+    var alm = todos.filter(function (x) { return /almo[cç]o/i.test(x.titulo); })[0];
+    var corte = alm ? alm.b : msDe(dia, "13:00");
+    return todos.filter(function (x) { return pt === "manha" ? x.a < corte : x.a >= corte; });
+  }
+  function linhasGrade(P, dia, pt) {
+    var out = [];
+    itensPeriodo(P, dia, pt).forEach(function (x) {
+      if ((x.tipo === "video" || /^v[íi]deo\b/i.test(x.titulo)) && out.length) { out[out.length - 1].b = Math.max(out[out.length - 1].b, x.b); return; }
+      var pausa = x.tipo === "pausa" || x.tipo === "refeicao";
+      var em = pausa ? (/caf[ée]|coffee/i.test(x.titulo) ? "☕ " : "🍽️ ") : x.tipo === "premiacao" ? "🏆 " : "";
+      out.push({ a: x.a, b: x.b, titulo: em + x.titulo, quem: pausa ? "" : x.quem, pausa: pausa });
+    });
+    return out.map(function (r) { return { ini: horaTxt(r.a), fim: horaTxt(r.b), titulo: r.titulo, quem: r.quem, pausa: r.pausa }; });
+  }
+  function abrirImagemProg() {
+    var P = programa(), agora = Date.now(), hoje = diaDe(agora);
+    if (!P.dias.length) { toast("Nada programado ainda.", true); return; }
+    var corpo = h("div", { "class": "form" });
+    corpo.appendChild(h("label", { "class": "lbl", "for": "ig-dia", text: "Dia" }));
+    var dia = h("select", { id: "ig-dia" }, P.dias.map(function (d) { return h("option", { value: d.id, text: d.rotulo + (d.titulo ? " · " + d.titulo : "") }); }));
+    dia.value = P.dias.some(function (d) { return d.id === hoje; }) ? hoje : P.dias[0].id;
+    corpo.appendChild(dia);
+    corpo.appendChild(h("label", { "class": "lbl", "for": "ig-per", text: "Período" }));
+    var per = h("select", { id: "ig-per" }, [h("option", { value: "manha", text: "Manhã (até o almoço)" }), h("option", { value: "tarde", text: "Tarde (depois do almoço)" })]);
+    var manha = itensPeriodo(P, dia.value, "manha");
+    per.value = dia.value === hoje && manha.length && agora >= manha[manha.length - 1].a ? "tarde" : "manha";
+    corpo.appendChild(per);
+    var sf = seletorFig({}, function () { previa(); });
+    corpo.appendChild(sf.el);
+    var cv = h("canvas", { "class": "aviso-cv grade-cv", role: "img", "aria-label": "Prévia da imagem do cronograma" });
+    var msg = h("p", { "class": "meta", role: "status" });
+    corpo.appendChild(cv); corpo.appendChild(msg);
+    function dados() {
+      var d = P.dias.filter(function (x) { return x.id === dia.value; })[0], f = sf.valor();
+      return { etiqueta: "Programação", titulo: d.titulo ? "Programação do " + d.titulo : "Programação", sub: (DIA_LONGO[d.id] || d.rotulo) + " · " + (per.value === "manha" ? "Manhã" : "Tarde"),
+        linhas: linhasGrade(P, d.id, per.value), fig: f.fig, figPos: f.figPos, nome: "aom-2026-cronograma-" + (d.titulo || d.id).toLowerCase().replace(/[^a-z0-9]+/g, "") + "-" + per.value + ".png" };
+    }
+    function previa() {
+      var a = dados();
+      msg.textContent = a.linhas.length ? "" : "Nada programado nesse período.";
+      window.AomAviso.desenhar(cv, a).catch(function () { msg.textContent = "Não consegui montar a imagem. Recarregue a página."; });
+    }
+    dia.addEventListener("change", previa); per.addEventListener("change", previa);
+    function arquivo(fn) {
+      var a = dados();
+      if (!a.linhas.length) { toast("Nada programado nesse período.", true); return; }
+      var hd = document.createElement("canvas");
+      window.AomAviso.desenhar(hd, a, 1).then(function () {
+        hd.toBlob(function (b) {
+          if (!b) { toast("Não consegui gerar a imagem.", true); return; }
+          fn(new File([b], a.nome, { type: "image/png" }));
+        }, "image/png");
+      }).catch(function () { toast("Não consegui gerar a imagem.", true); });
+    }
+    function baixar(f) {
+      var u = URL.createObjectURL(f), l = h("a", { href: u, download: f.name });
+      document.body.appendChild(l); l.click(); l.remove();
+      setTimeout(function () { URL.revokeObjectURL(u); }, 4000);
+      toast("Imagem baixada");
+    }
+    corpo.appendChild(h("div", { "class": "btns" }, [
+      h("button", { type: "button", "class": "btn ghost", text: "Baixar (FHD)", onclick: function () { arquivo(baixar); } }),
+      h("button", { type: "button", "class": "btn", text: "Compartilhar", onclick: function () {
+        arquivo(function (f) { if (navigator.canShare && navigator.canShare({ files: [f] })) navigator.share({ files: [f] }).catch(function () {}); else baixar(f); });
+      } })
+    ]));
+    abrirSheet("Imagem do cronograma", "1080 x 1920 (Full HD), pronta para o WhatsApp. Sem duração nem observações da equipe.", corpo);
+    previa();
+  }
   var DIA_LONGO = { "2026-12-01": "Terça-feira, 01/12", "2026-12-02": "Quarta-feira, 02/12", "2026-12-03": "Quinta-feira, 03/12", "2026-12-04": "Sexta-feira, 04/12" };
   function imprimirProg(o) {
     var P = programa(), dias = P.dias.filter(function (d) { return !o.dia || d.id === o.dia; });
     var secoes = [];
     var partes = o.per === "separado" ? ["manha", "tarde"] : [o.per || ""];
-    dias.forEach(function (d) {
-      var todos = P.itens.filter(function (x) { return x.dia === d.id; });
-      var alm = todos.filter(function (x) { return /almo[cç]o/i.test(x.titulo); })[0];
-      partes.forEach(function (pt) { secaoProg(d, todos, alm, pt); });
-    });
-    function secaoProg(d, todos, alm, pt) {
-      var corte = alm ? alm.b : null;
-      if (corte === null && todos.length) { var c = new Date(todos[0].a); c.setHours(13, 0, 0, 0); corte = c.getTime(); }
-      var its = todos.filter(function (x) { return !pt || (pt === "manha" ? x.a < corte : x.a >= corte); });
+    dias.forEach(function (d) { partes.forEach(function (pt) { secaoProg(d, pt); }); });
+    function secaoProg(d, pt) {
+      var its = itensPeriodo(P, d.id, pt);
       if (!its.length) return;
       var tb = h("tbody");
       its.forEach(function (x) {
@@ -1085,7 +1151,10 @@ window.startApp = function (D) {
       w.appendChild(doDia.length ? ol : h("p", { "class": "empty pad", text: "Nada programado para este dia." }));
     }
     if (nomeAdmin()) w.appendChild(h("button", { type: "button", "class": "btn ghost pg-add", text: "+ Incluir na programação", onclick: function () { comAdmin(function () { abrirProg(null); }); } }));
-    if (P.itens.length) w.appendChild(h("button", { type: "button", "class": "btn ghost pg-pdf", text: "Gerar PDF do cronograma (A4)", onclick: function () { abrirImpressaoProg(); } }));
+    if (P.itens.length) {
+      w.appendChild(h("button", { type: "button", "class": "btn ghost pg-pdf", text: "Imagem do cronograma para o WhatsApp", onclick: function () { abrirImagemProg(); } }));
+      w.appendChild(h("button", { type: "button", "class": "btn ghost pg-pdf", text: "Gerar PDF do cronograma (A4)", onclick: function () { abrirImpressaoProg(); } }));
+    }
     if (admin()) { var rp = botaoRestaurar(["programa"], "programação"); if (rp) w.appendChild(rp); }
 
     w.appendChild(h("h2", { "class": "sec pg-bast", text: "Bastidores da equipe" }));
