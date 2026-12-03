@@ -865,8 +865,9 @@ window.startApp = function (D) {
     if (compacto) w.appendChild(botaoLink("Ver a programação completa", function () { irPara("cron"); }));
     return w;
   }
-  function linhaProg(P, x, E, agora) {
+  function linhaProg(P, x, E, agora, ant) {
     var cls = "pg-it t-" + x.tipo, tag = null;
+    var encav = ant && x.a < ant.b;
     if (E.atual && E.atual.id === x.id) { cls += " agora"; tag = h("span", { "class": "pg-et vivo" }, [h("i", { "class": "pulso", "aria-hidden": "true" }), "Agora"]); }
     else if (x.b <= agora) cls += " passou";
     else if (E.prox[0] && E.prox[0].id === x.id) { cls += " prox"; tag = h("span", { "class": "pg-et", text: "A seguir" }); }
@@ -883,6 +884,10 @@ window.startApp = function (D) {
         x.quem ? h("span", { "class": "pg-quem", text: x.quem }) : null,
         info || ppt ? h("span", { "class": "pg-tipo" }, [info || null, ppt]) : null,
         x.obs ? h("span", { "class": "pg-obs", text: x.obs }) : null,
+        encav ? h("span", { "class": "pg-encav" }, [
+          h("b", { text: "⚠ Horário encavalado com “" + ant.titulo + "”, que vai até " + horaTxt(ant.b) + "." }),
+          nomeAdmin() ? h("button", { type: "button", "class": "btn pg-fix", text: "Corrigir: começar às " + horaTxt(ant.b) + " e ajustar os seguintes", onclick: function () { comAdmin(function () { exigirNome(function () { sequenciaProg(ant); }); }); } }) : null
+        ]) : null,
         nomeAdmin() ? h("button", { type: "button", "class": "link pg-ed", text: "Editar ou remover", onclick: function () { comAdmin(function () { abrirProg(x); }); } }) : null
       ])
     ]);
@@ -941,7 +946,7 @@ window.startApp = function (D) {
     var segLbl = h("label", { "class": "chk", "for": "pg-seg" }, [seg, segTxt]);
     if (!novo) corpo.appendChild(segLbl);
     function minutos() { var v = Math.round(Number(dur.value)); return v >= 1 && v <= 600 ? v : 0; }
-    function seguintes() { return novo ? [] : progBruto().itens.filter(function (y) { return y.id !== x.id && y.dia === x.dia && y.ini >= x.ini && msDe(y.dia, y.ini) >= x.a; }); }
+    function seguintes() { if (novo) return []; var ids = depoisDe(x); return progBruto().itens.filter(function (y) { return ids.indexOf(y.id) >= 0; }); }
     function conta() {
       var m = minutos(), a = ini.value, b = /^\d{2}:\d{2}$/.test(a) && m ? somaHora(a, m) : "";
       fimTxt.textContent = !b ? "Escolha o início e a duração para ver o término." : "Termina às " + b + " (" + durTxt(m) + ")";
@@ -1086,10 +1091,15 @@ window.startApp = function (D) {
     var hh = Math.floor(t / 60), mm = t % 60;
     return (hh < 10 ? "0" : "") + hh + ":" + (mm < 10 ? "0" : "") + mm;
   }
+  function depoisDe(x) {
+    var doDia = programa().itens.filter(function (y) { return y.dia === x.dia; }).sort(function (p, q) { return p.a - q.a || p.b - q.b; });
+    var i = -1; doDia.forEach(function (y, j) { if (y.id === x.id) i = j; });
+    return i < 0 ? [] : doDia.slice(i + 1).map(function (y) { return y.id; });
+  }
   function moverSeq(x, min) {
-    var R = progBruto(), n = 0;
+    var R = progBruto(), n = 0, ids = [x.id].concat(depoisDe(x));
     R.itens = R.itens.map(function (y) {
-      if (y.dia !== x.dia || !(y.ini >= x.ini)) return y;
+      if (ids.indexOf(y.id) < 0) return y;
       n++;
       var z = {}; Object.keys(y).forEach(function (k) { z[k] = y[k]; });
       z.ini = somaHora(y.ini, min); z.fim = y.fim ? somaHora(y.fim, min) : "";
@@ -1262,7 +1272,7 @@ window.startApp = function (D) {
       var comPpt = doDia.filter(function (x) { return x.ppt; }), okPpt = comPpt.filter(function (x) { return x.ppt === "recebido"; }).length;
       if (comPpt.length) w.appendChild(h("p", { "class": "meta pg-resumo", text: doDia.length + " itens neste dia · PPT recebido em " + okPpt + " de " + comPpt.length + " apresentações" }));
       var ol = h("ol", { "class": "pg-lista" });
-      doDia.forEach(function (x) { ol.appendChild(linhaProg(P, x, E, agora)); });
+      doDia.forEach(function (x, i) { ol.appendChild(linhaProg(P, x, E, agora, i ? doDia[i - 1] : null)); });
       w.appendChild(doDia.length ? ol : h("p", { "class": "empty pad", text: "Nada programado para este dia." }));
     }
     if (nomeAdmin()) w.appendChild(h("button", { type: "button", "class": "btn ghost pg-add", text: "+ Incluir na programação", onclick: function () { comAdmin(function () { abrirProg(null); }); } }));
