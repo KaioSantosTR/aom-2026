@@ -1005,6 +1005,19 @@ window.startApp = function (D) {
       corpo.appendChild(h("div", { "class": "pg-mover" }, [-10, -5, 5, 10, 15].map(function (m) {
         return h("button", { type: "button", "class": "btn ghost", text: (m > 0 ? "+" : "−") + Math.abs(m) + " min", onclick: function () { exigirNome(function () { fecharSheet(); moverSeq(x, m); }); } });
       })));
+      var novoIni = h("input", { id: "pg-novoini", type: "time", step: "60" }); novoIni.value = x.ini;
+      corpo.appendChild(h("p", { "class": "meta pg-ou", text: "Ou informe o novo horário de início deste item:" }));
+      corpo.appendChild(h("div", { "class": "pg-real-l" }, [
+        h("label", { "class": "sr", "for": "pg-novoini", text: "Novo horário de início" }), novoIni,
+        h("button", { type: "button", "class": "btn ghost", text: "Agora", onclick: function () { novoIni.value = horaTxt(Date.now()); } }),
+        h("button", { type: "button", "class": "btn", text: "Aplicar", onclick: function () {
+          var v = novoIni.value;
+          if (!/^\d{2}:\d{2}$/.test(v)) { novoIni.focus(); toast("Escolha o novo horário de início.", true); return; }
+          var d = Math.round((msDe(x.dia, v) - x.a) / 60000);
+          if (!d) { toast("Já começa nesse horário."); return; }
+          exigirNome(function () { fecharSheet(); moverSeq(x, d); });
+        } })
+      ]));
       var zona = h("div", { "class": "apagar" });
       var des = function (conf) {
         zona.textContent = "";
