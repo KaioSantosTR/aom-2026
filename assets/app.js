@@ -894,13 +894,35 @@ window.startApp = function (D) {
     lbl("Dia", "pg-dia");
     var dia = h("select", { id: "pg-dia" }, P.dias.map(function (d) { return h("option", { value: d.id, text: d.rotulo + (d.titulo ? " · " + d.titulo : "") }); }));
     dia.value = novo ? (state.progDia || (P.dias[0] && P.dias[0].id) || "") : x.dia; corpo.appendChild(dia);
-    var ini = h("input", { id: "pg-ini", type: "time", step: "300" }), fim = h("input", { id: "pg-fim", type: "time", step: "300" });
-    ini.value = novo ? "" : x.ini; fim.value = novo ? "" : x.fim;
+    var ini = h("input", { id: "pg-ini", type: "time", step: "300" }), dur = h("input", { id: "pg-dur", type: "number", min: "5", max: "600", step: "5", inputmode: "numeric" });
+    var durIni = novo ? 30 : Math.max(5, Math.round((x.b - x.a) / 60000));
+    ini.value = novo ? "" : x.ini; dur.value = String(durIni);
     corpo.appendChild(h("div", { "class": "pg-2" }, [
       h("div", null, [h("label", { "class": "lbl", "for": "pg-ini", text: "Começa" }), ini]),
-      h("div", null, [h("label", { "class": "lbl", "for": "pg-fim", text: "Termina" }), fim])
+      h("div", null, [h("label", { "class": "lbl", "for": "pg-dur", text: "Duração (min)" }), dur])
     ]));
-    corpo.appendChild(h("p", { "class": "meta", text: "Sem horário de término, vale até o próximo item do dia." }));
+    corpo.appendChild(h("div", { "class": "pg-mover pg-durs" }, [10, 15, 20, 30, 40, 45, 60, 90].map(function (m) {
+      return h("button", { type: "button", "class": "btn ghost", text: m < 60 ? m + " min" : durTxt(m), onclick: function () { dur.value = String(m); conta(); } });
+    })));
+    var fimTxt = h("p", { "class": "pg-fimtxt", role: "status" });
+    corpo.appendChild(fimTxt);
+    var seg = h("input", { type: "checkbox", id: "pg-seg" }), segTxt = h("span");
+    var segLbl = h("label", { "class": "chk", "for": "pg-seg" }, [seg, segTxt]);
+    if (!novo) corpo.appendChild(segLbl);
+    function minutos() { var v = Math.round(Number(dur.value)); return v >= 1 && v <= 600 ? v : 0; }
+    function seguintes() { return novo ? [] : progBruto().itens.filter(function (y) { return y.id !== x.id && y.dia === x.dia && y.ini >= x.ini && msDe(y.dia, y.ini) >= x.a; }); }
+    function conta() {
+      var m = minutos(), a = ini.value, b = /^\d{2}:\d{2}$/.test(a) && m ? somaHora(a, m) : "";
+      fimTxt.textContent = !b ? "Escolha o início e a duração para ver o término." : "Termina às " + b + " (" + durTxt(m) + ")";
+      if (!novo) {
+        var delta = b ? (msDe(x.dia, b) - x.b) / 60000 : 0, n = seguintes().length;
+        segLbl.hidden = !delta || !n;
+        segTxt.textContent = "Mover também os " + n + (n === 1 ? " item seguinte" : " itens seguintes") + " do dia " + (delta > 0 ? "+" : "−") + Math.abs(delta) + " min, para continuar em sequência";
+      }
+      return b;
+    }
+    ini.addEventListener("input", conta); dur.addEventListener("input", conta);
+    conta();
     function txt(t, id, v, ph, max, lista) {
       lbl(t, id);
       var el = h("input", { id: id, type: "text", maxlength: String(max), placeholder: ph || "", list: lista ? id + "-l" : null, autocomplete: "off" });
@@ -924,17 +946,28 @@ window.startApp = function (D) {
     corpo.appendChild(h("div", { "class": "btns" }, [
       h("button", { type: "button", "class": "btn ghost", text: "Cancelar", onclick: fecharSheet }),
       h("button", { type: "button", "class": "btn", text: novo ? "Adicionar" : "Salvar", onclick: function () {
-        var a = ini.value, b = fim.value, t = ti.value.trim();
+        var a = ini.value, m = minutos(), t = ti.value.trim();
         if (!/^\d{2}:\d{2}$/.test(a)) { ini.focus(); toast("Escolha o horário de início.", true); return; }
-        if (b && b <= a) { fim.focus(); toast("O término precisa ser depois do início.", true); return; }
+        if (!m) { dur.focus(); toast("Informe a duração em minutos.", true); return; }
+        var b = somaHora(a, m);
+        if (b <= a) { dur.focus(); toast("Com essa duração, passa da meia-noite.", true); return; }
         if (!t) { ti.focus(); toast("Escreva o que acontece nesse horário.", true); return; }
         var item = { id: novo ? "p" + Date.now().toString(36) : x.id, dia: dia.value, ini: a, fim: b, titulo: t, tema: tm.value.trim(), quem: qm.value.trim(), local: lc.value.trim(), tipo: tp.value, ppt: pp.value, obs: ob.value.trim().replace(/\s+/g, " ") };
+        var delta = !novo && seg.checked && !segLbl.hidden && item.dia === x.dia ? Math.round((msDe(x.dia, b) - x.b) / 60000) : 0;
+        var ids = delta ? seguintes().map(function (y) { return y.id; }) : [];
         exigirNome(function () {
           fecharSheet();
           var R = progBruto();
-          if (novo) R.itens.push(item); else R.itens = R.itens.map(function (y) { return y.id === x.id ? item : y; });
+          if (novo) R.itens.push(item);
+          else R.itens = R.itens.map(function (y) {
+            if (y.id === x.id) return item;
+            if (ids.indexOf(y.id) < 0) return y;
+            var z = {}; Object.keys(y).forEach(function (k) { z[k] = y[k]; });
+            z.ini = somaHora(y.ini, delta); z.fim = y.fim ? somaHora(y.fim, delta) : "";
+            return z;
+          });
           state.progDia = item.dia;
-          salvarCont("programa", R, novo ? "Incluído na programação" : "Programação atualizada");
+          salvarCont("programa", R, novo ? "Incluído na programação" : ids.length ? "Programação atualizada e " + ids.length + (ids.length === 1 ? " item ajustado" : " itens ajustados") : "Programação atualizada");
         });
       } })
     ]));
