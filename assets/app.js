@@ -1672,6 +1672,19 @@ window.startApp = function (D) {
       rotApagar: "Apagar este aviso", msgApagar: "Apagar o RG do Thom para todos? Dá para trazer de volta em “Restaurar ao padrão original”."
     });
     campos.forEach(function (c, i) { var el = document.getElementById("ed-" + i); if (el) el.addEventListener("input", previa); });
+    var elNome = document.getElementById("ed-3"), nomeAntes = elNome ? elNome.value.trim() : "";
+    if (elNome) elNome.addEventListener("change", function () {
+      var novo = elNome.value.trim();
+      if (!novo || !nomeAntes || novo === nomeAntes) { if (novo) nomeAntes = novo; return; }
+      var re;
+      try { re = new RegExp("(^|[^\\p{L}\\p{N}])" + nomeAntes.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\p{L}\\p{N}])", "giu"); } catch (e) { re = null; }
+      if (re) ["titulo", "sub", "assinatura", "dr", "dt"].forEach(function (k) {
+        var i = campos.map(function (c) { return c.k; }).indexOf(k), el = document.getElementById("ed-" + i);
+        if (el) el.value = el.value.replace(re, function (m0, p) { return p + novo; });
+      });
+      nomeAntes = novo; previa();
+      toast("Nome trocado também no título, na assinatura e na caixa laranja");
+    });
     window.AomAviso.desenhar(cv, a).catch(function () {});
   }
 
