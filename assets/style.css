@@ -266,6 +266,8 @@ p.pg-tema{margin:0 0 4px}
 .pg-real-l input{flex:1;min-width:0}
 .pg-real-l .btn{min-height:44px;padding:0 14px}
 .pg-ou{margin:12px 0 6px}
+.pg-ordem{display:grid;gap:6px}
+.pg-ordem .btn,.btn.pg-seq{width:100%;min-height:44px;padding:8px 12px;text-align:left;white-space:normal;line-height:1.3;font-size:.86rem}
 .pg-bast{margin-top:22px}
 .pg-h3{margin:8px 4px 0}
 .pg-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}

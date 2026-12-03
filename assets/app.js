@@ -1018,6 +1018,19 @@ window.startApp = function (D) {
           exigirNome(function () { fecharSheet(); moverSeq(x, d); });
         } })
       ]));
+      var doDia = P.itens.filter(function (y) { return y.dia === x.dia; }).sort(function (p, q) { return p.a - q.a || p.b - q.b; });
+      var pos = -1; doDia.forEach(function (y, i) { if (y.id === x.id) pos = i; });
+      var ant = pos > 0 ? doDia[pos - 1] : null, prx = pos >= 0 && pos < doDia.length - 1 ? doDia[pos + 1] : null;
+      corpo.appendChild(h("h3", { text: "Mudar a ordem" }));
+      corpo.appendChild(h("p", { "class": "meta", text: "Troca este item de lugar com o vizinho. Os dois mantêm a duração e o resto do dia não muda." }));
+      corpo.appendChild(h("div", { "class": "pg-ordem" }, [
+        ant ? h("button", { type: "button", "class": "btn ghost", text: "↑ Passar para antes de “" + ant.titulo + "”", onclick: function () { exigirNome(function () { fecharSheet(); trocarProg(ant, x); }); } }) : null,
+        prx ? h("button", { type: "button", "class": "btn ghost", text: "↓ Passar para depois de “" + prx.titulo + "”", onclick: function () { exigirNome(function () { fecharSheet(); trocarProg(x, prx); }); } }) : null
+      ]));
+      if (prx) {
+        corpo.appendChild(h("p", { "class": "meta pg-ou", text: "Ficou algum horário encavalado ou com buraco? Cada item depois deste passa a começar quando o anterior termina, mantendo a duração." }));
+        corpo.appendChild(h("button", { type: "button", "class": "btn ghost pg-seq", text: "Colocar os seguintes em sequência", onclick: function () { exigirNome(function () { fecharSheet(); sequenciaProg(x); }); } }));
+      }
       var zona = h("div", { "class": "apagar" });
       var des = function (conf) {
         zona.textContent = "";
@@ -1038,6 +1051,32 @@ window.startApp = function (D) {
     }
     abrirSheet(novo ? "Incluir na programação" : "Editar a programação", novo ? null : rotuloDia(P, x.dia) + ", " + x.ini, corpo);
     if (novo) setTimeout(function () { ini.focus(); }, 50);
+  }
+  function gravarHoras(novos, msg, dia) {
+    var R = progBruto();
+    R.itens = R.itens.map(function (y) { var n = novos[y.id]; if (!n) return y; var z = clonar(y); z.ini = n[0]; z.fim = n[1]; return z; });
+    state.progDia = dia;
+    salvarCont("programa", R, msg);
+  }
+  function trocarProg(p, q) {
+    var gap = Math.max(0, q.a - p.b), t0 = p.a, n = {};
+    n[q.id] = [horaTxt(t0), horaTxt(t0 + (q.b - q.a))];
+    var t1 = t0 + (q.b - q.a) + gap;
+    n[p.id] = [horaTxt(t1), horaTxt(t1 + (p.b - p.a))];
+    gravarHoras(n, "“" + q.titulo + "” agora vem antes de “" + p.titulo + "”", p.dia);
+  }
+  function sequenciaProg(x) {
+    var doDia = programa().itens.filter(function (y) { return y.dia === x.dia; }).sort(function (p, q) { return p.a - q.a || p.b - q.b; });
+    var i = -1; doDia.forEach(function (y, j) { if (y.id === x.id) i = j; });
+    if (i < 0) return;
+    var t = doDia[i].b, n = {}, mud = 0;
+    doDia.slice(i + 1).forEach(function (y) {
+      var d = y.b - y.a;
+      if (y.a !== t) mud++;
+      n[y.id] = [horaTxt(t), horaTxt(t + d)]; t += d;
+    });
+    if (!mud) { toast("Os itens seguintes já estão em sequência."); return; }
+    gravarHoras(n, mud + (mud === 1 ? " item ajustado" : " itens ajustados") + " em sequência", x.dia);
   }
   function clonar(y) { var z = {}; Object.keys(y).forEach(function (k) { z[k] = y[k]; }); return z; }
   function deslocado(y, min) { var z = clonar(y); z.ini = somaHora(y.ini, min); z.fim = y.fim ? somaHora(y.fim, min) : ""; return z; }
