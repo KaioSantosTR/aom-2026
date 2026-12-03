@@ -1357,7 +1357,7 @@ window.startApp = function (D) {
       ["No celular: toque em Compartilhar imagem e escolha o WhatsApp.", "No computador: baixe a imagem e arraste para a conversa.", "Copiar texto leva a mesma mensagem, para colar junto com a imagem."].forEach(function (x) { ul.appendChild(h("li", { text: x })); });
       w.appendChild(cartao("Como enviar", null, [ul]));
     }
-    if (admin()) { var rs = botaoRestaurar(["avisosFixos"], "guia de camisas, contagem regressiva e RG do Thom"); if (rs) w.appendChild(rs); }
+    if (admin()) { var rs = botaoRestaurar(["avisosFixos"], "guia de camisas, contagem regressiva e RG do MOA"); if (rs) w.appendChild(rs); }
     return w;
   }
 
@@ -1671,10 +1671,10 @@ window.startApp = function (D) {
   }
 
   var RG_PADRAO = {
-    id: "rg", tipo: "rg", etiqueta: "Aviso aos participantes", titulo: "🪪 Prazer, eu sou o Thom!", sub: "O mascote oficial do AOM 2026 tirou o RG",
-    nome: "Thom", filiacao: "Thomson Reuters e Time de Operações", naturalidade: "Campinas/SP", nascimento: "02/12/2026",
-    origem: "AOM 2026 · Annual Operations Meeting", cpf: "AOM.2026.000-01", assinatura: "Thom",
-    dr: "Encontrou o Thom por aí?", dt: "Tire uma foto com ele e mande no grupo do evento! 📸", fig: "9", figPos: "dir"
+    id: "rg", tipo: "rg", etiqueta: "Aviso aos participantes", titulo: "🪪 Prazer, eu sou o MOA!", sub: "O mascote oficial do AOM 2026 tirou o RG",
+    nome: "MOA", filiacao: "Thomson Reuters e Time de Operações", naturalidade: "Campinas/SP", nascimento: "02/12/2026",
+    origem: "AOM 2026 · Annual Operations Meeting", cpf: "AOM.2026.000-01", assinatura: "MOA",
+    dr: "", dt: "", fig: "9", figPos: "dir"
   };
   function fixos() {
     var l = C("avisosFixos") || [];
@@ -1702,7 +1702,7 @@ window.startApp = function (D) {
       { k: "dr", rot: "Caixa laranja: título (opcional)", valor: a.dr, max: 60 },
       { k: "dt", rot: "Caixa laranja: texto (opcional)", ta: true, rows: 3, valor: a.dt, max: 600, dica: "Deixe vazio para tirar a caixa. Pode usar *negrito* e emojis." }
     ];
-    var cv = h("canvas", { "class": "aviso-cv", role: "img", "aria-label": "Prévia do RG do Thom" });
+    var cv = h("canvas", { "class": "aviso-cv", role: "img", "aria-label": "Prévia do RG do MOA" });
     function ler() {
       var n = JSON.parse(JSON.stringify(a)), f = sf.valor();
       campos.forEach(function (c, i) { var el = document.getElementById("ed-" + i); if (el) n[c.k] = el.value.trim(); });
@@ -1714,11 +1714,11 @@ window.startApp = function (D) {
     var sf = seletorFig(a, previa);
     abrirEditor({
       extra: h("div", null, [sf.el, cv]),
-      titulo: "Editar o RG do Thom", sub: "Os dados aparecem no documento. Pronto para o WhatsApp.", campos: campos,
+      titulo: "Editar o RG do MOA", sub: "Os dados aparecem no documento. Pronto para o WhatsApp.", campos: campos,
       valida: function (v) { return v.titulo.trim() ? "" : "O aviso precisa de um título."; },
       aplicar: function () { gravarFixo(ler(), "Aviso atualizado"); },
       apagar: function () { gravarFixo({ id: "rg", oculto: true }, "Aviso apagado"); },
-      rotApagar: "Apagar este aviso", msgApagar: "Apagar o RG do Thom para todos? Dá para trazer de volta em “Restaurar ao padrão original”."
+      rotApagar: "Apagar este aviso", msgApagar: "Apagar o RG do MOA para todos? Dá para trazer de volta em “Restaurar ao padrão original”."
     });
     campos.forEach(function (c, i) { var el = document.getElementById("ed-" + i); if (el) el.addEventListener("input", previa); });
     var elNome = document.getElementById("ed-3"), nomeAntes = elNome ? elNome.value.trim() : "";
