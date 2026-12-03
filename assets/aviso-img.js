@@ -8,7 +8,8 @@ window.AomAviso = (function () {
     "1": { src: "assets/img/thom-1.webp", lado: true, l: 0.516, t: 0.029 }, "2": { src: "assets/img/thom-2.webp", lado: true, l: 0.423, t: 0.169 },
     "3": { src: "assets/img/thom-3.webp" }, "4": { src: "assets/img/thom-4.webp" },
     "5": { src: "assets/img/thom-5.webp", lado: true, l: 0.421, t: 0.089 }, "6": { src: "assets/img/thom-6.webp" },
-    "7": { src: "assets/img/thom-7.webp", lado: true, l: 0.419, t: 0.385 }, "8": { src: "assets/img/thom-8.webp", lado: true, l: 0.321, t: 0.408 }
+    "7": { src: "assets/img/thom-7.webp", lado: true, l: 0.419, t: 0.385 }, "8": { src: "assets/img/thom-8.webp", lado: true, l: 0.321, t: 0.408 },
+    "9": { src: "assets/img/thom-9.webp" }
   };
   var FZ = 600, FZ_MIN = 460, ZONA = 10, LN = 684, RODAPE = 110, C_MIN = 380, C_MAX = 520, C_LARG = 400, C_GAP = 24;
   function figura(a) {
@@ -496,13 +497,106 @@ window.AomAviso = (function () {
     });
   }
 
-  function desenhar(canvas, a, escala) { a = preencher(a); var K = escala || 1; return a.linhas ? desenharGrade(canvas, a, K) : a.grupos ? desenharGuia(canvas, a, K) : desenharPadrao(canvas, a, K); }
+  var RG_CAMPOS = [
+    { k: "nome", x: 0.341, y: 0.288, w: 0.6, n: 1 },
+    { k: "filiacao", x: 0.345, y: 0.41, w: 0.6, n: 2 },
+    { k: "naturalidade", x: 0.355, y: 0.632, w: 0.31, n: 1 },
+    { k: "nascimento", x: 0.691, y: 0.632, w: 0.27, n: 1 },
+    { k: "origem", x: 0.355, y: 0.765, w: 0.31, n: 2 },
+    { k: "cpf", x: 0.691, y: 0.765, w: 0.27, n: 1 }
+  ];
+  var RG_FZ = 520, ASSINA = '"Segoe Script", "Brush Script MT", "Lucida Handwriting", "Comic Sans MS", cursive';
+  function desenharRG(canvas, a, K) {
+    return Promise.all([img("assets/img/aom-logo.png"), img("assets/img/tr-logo.png"), img("assets/img/mandala.png"), figura(a), img("assets/img/rg-thom.webp")]).then(function (im) {
+      var m = document.createElement("canvas").getContext("2d");
+      var X = 78, W = 924, f = im[3], rg = im[4];
+      m.font = "800 62px " + FONTE;
+      var tit = [];
+      String(a.titulo || "").split("\n").forEach(function (par) { quebrar(m, par, 920).forEach(function (l) { tit.push(l); }); });
+      var topo = 244 + tit.length * 72 + (a.sub ? 22 : -30);
+      var cy0 = topo + 6, ch = Math.round(W * rg.height / rg.width), cFim = cy0 + ch;
+      function destaque(w, y) { var c = caixa(m, a.dt, w); return { w: w, y: y, dl: c.ls, h: (a.dr ? 52 : 16) + c.alt + 28 }; }
+      var D = a.dt ? destaque(W, cFim + 26) : null, fim = D ? D.y + D.h : cFim, H, gf = null;
+      if (!f) H = Math.max(S, fim + 130);
+      else if (!f.lado) {
+        var kc = Math.min(620 / f.im.height, 600 / f.im.width), wc = f.im.width * kc, hc = f.im.height * kc;
+        H = Math.max(S, fim + C_GAP + hc);
+        gf = { x: (S - wc) / 2, y: H - hc, w: wc, h: hc, lado: false };
+      }
+      else {
+        H = Math.max(S, cFim + 10 + RG_FZ - f.t * RG_FZ - ZONA, fim + RODAPE);
+        for (var i = 0; i < 3; i++) {
+          var g = geo(f, RG_FZ, H);
+          if (D) D = destaque(D.y + D.h > g.topo ? g.ln : W, D.y);
+          var Hn = Math.max(H, D ? D.y + D.h + RODAPE : 0);
+          if (Hn === H) break;
+          H = Hn;
+        }
+        gf = geo(f, RG_FZ, H);
+      }
+
+      var ctx = preparar(canvas, H, K);
+      fundo(ctx, H);
+      ctx.globalAlpha = 0.14; ctx.drawImage(im[2], 560, -250, 760, 760); ctx.globalAlpha = 1;
+      ctx.fillStyle = "#e0471a"; ctx.fillRect(0, 0, 22, H);
+      ctx.fillStyle = "#f0b23c"; ctx.fillRect(0, H - 70, 22, 70);
+      var lh = 92, lw = im[0].width * lh / im[0].height;
+      ctx.drawImage(im[0], 78, 54, lw, lh);
+      ctx.textBaseline = "alphabetic";
+      ctx.textAlign = "right"; ctx.fillStyle = "#f0b23c"; ctx.font = "700 24px " + FONTE;
+      ctx.fillText(String(a.etiqueta || "").toUpperCase(), 1000, 108);
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#ffffff"; ctx.font = "800 62px " + FONTE;
+      var ty = 244;
+      tit.forEach(function (l) { ctx.fillText(l, X, ty); ty += 72; });
+      if (a.sub) { ctx.fillStyle = "#f0b23c"; ctx.font = "600 27px " + FONTE; ctx.fillText(a.sub, X, ty - 20); }
+
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = 28; ctx.shadowOffsetY = 10;
+      retangulo(ctx, X, cy0, W, ch, 18); ctx.fillStyle = "#dfeedd"; ctx.fill();
+      ctx.restore();
+      ctx.save(); retangulo(ctx, X, cy0, W, ch, 18); ctx.clip();
+      ctx.drawImage(rg, X, cy0, W, ch);
+      ctx.fillStyle = "#1c2b22";
+      RG_CAMPOS.forEach(function (c) {
+        var v = String(a[c.k] || "").toUpperCase().trim();
+        if (!v) return;
+        var fs = Math.round(W * 0.027), lw2 = W * c.w, ls;
+        for (; fs >= 13; fs--) { ctx.font = "700 " + fs + "px " + FONTE; ls = quebrar(ctx, v, lw2); if (ls.length <= c.n && ls.every(function (l) { return ctx.measureText(l).width <= lw2; })) break; }
+        ls.slice(0, c.n).forEach(function (l, j) { ctx.fillText(l, X + W * c.x, cy0 + ch * c.y + j * fs * 1.18); });
+      });
+      if (a.assinatura) {
+        var sw = W * 0.5, sf = Math.round(W * 0.05);
+        ctx.fillStyle = "#1d3f9a"; ctx.textAlign = "center";
+        for (; sf > 16; sf--) { ctx.font = "400 " + sf + "px " + ASSINA; if (ctx.measureText(a.assinatura).width <= sw) break; }
+        ctx.fillText(a.assinatura, X + W * 0.636, cy0 + ch * 0.878);
+        ctx.textAlign = "left";
+      }
+      ctx.restore();
+
+      if (D) {
+        retangulo(ctx, X, D.y, D.w, D.h, 18); ctx.fillStyle = "rgba(224,71,26,0.18)"; ctx.fill();
+        ctx.fillStyle = "#e0471a"; ctx.fillRect(X, D.y + 14, 8, D.h - 28);
+        if (a.dr) { ctx.fillStyle = "#f0b23c"; ctx.font = CX.r; ctx.fillText(a.dr, 110, D.y + 46); }
+        escreverCaixa(ctx, D.dl, 110, D.y + (a.dr ? 52 : 16));
+      }
+      rodape(ctx, im, H, gf);
+      return canvas;
+    });
+  }
+  var RG_ROT = [["nome", "Nome"], ["filiacao", "Filiação"], ["naturalidade", "Naturalidade"], ["nascimento", "Data de nascimento"], ["origem", "Documento de origem"], ["cpf", "CPF"]];
+
+  function desenhar(canvas, a, escala) { a = preencher(a); var K = escala || 1; return a.tipo === "rg" ? desenharRG(canvas, a, K) : a.linhas ? desenharGrade(canvas, a, K) : a.grupos ? desenharGuia(canvas, a, K) : desenharPadrao(canvas, a, K); }
 
   function texto(a) {
     a = preencher(a);
     if (!a.grupos) {
       var u = "*" + String(a.titulo).replace(/\n/g, " ") + "*";
       if (a.sub) u += "\n" + a.sub;
+      if (a.tipo === "rg") {
+        u += "\n";
+        RG_ROT.forEach(function (r) { if (a[r[0]]) u += "\n*" + r[1] + ":* " + a[r[0]]; });
+      }
       if (a.tipo === "contagem") {
         var c = contagem();
         if (c === "é hoje") u += "\n\n🎉 *É hoje!* Bem-vindos ao AOM 2026!";

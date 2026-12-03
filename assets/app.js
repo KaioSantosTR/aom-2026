@@ -1261,7 +1261,7 @@ window.startApp = function (D) {
   function telaAvisos() {
     var w = h("div", { "class": "stack avisos" });
     if (nomeAdmin()) w.appendChild(h("button", { type: "button", "class": "btn novo-aviso", text: "Novo aviso", onclick: function () { comAdmin(function () { abrirAviso(null); }); } }));
-    var lista = C("avisosFixos").concat(state.avisos || []);
+    var lista = fixos().concat(state.avisos || []);
     lista.forEach(function (a) {
       var cv = h("canvas", { "class": "aviso-cv", role: "img", "aria-label": a.titulo + ". Imagem pronta para o WhatsApp." });
       var msg = h("p", { "class": "meta", role: "status" });
@@ -1298,7 +1298,7 @@ window.startApp = function (D) {
       } });
       var botoes = [enviar, baixa, copia, zap];
       if (nomeAdmin()) botoes.push(h("button", { type: "button", "class": "btn ghost", text: "Editar", onclick: function () {
-        comAdmin(function () { if (a.grupos) abrirGuia(a); else abrirAviso(a); });
+        comAdmin(function () { if (a.tipo === "rg") abrirRG(a); else if (a.grupos) abrirGuia(a); else abrirAviso(a); });
       } }));
       w.appendChild(cartao(window.AomAviso.preencher({ t: a.titulo }).t.replace(/\n/g, " "), a.custom ? (a.por ? "Editado por " + a.por + (a.em ? ", " + a.em : "") : "Imagem pronta para o WhatsApp.") : a.tipo === "contagem" ? "O relógio se atualiza sozinho toda vez que a imagem é gerada." : "Imagem 1080 x 1080 pronta para o WhatsApp.", [cv, h("div", { "class": "acoes" }, botoes), msg]));
     });
@@ -1308,7 +1308,7 @@ window.startApp = function (D) {
       ["No celular: toque em Compartilhar imagem e escolha o WhatsApp.", "No computador: baixe a imagem e arraste para a conversa.", "Copiar texto leva a mesma mensagem, para colar junto com a imagem."].forEach(function (x) { ul.appendChild(h("li", { text: x })); });
       w.appendChild(cartao("Como enviar", null, [ul]));
     }
-    if (admin()) { var rs = botaoRestaurar(["avisosFixos"], "guia de camisas e contagem regressiva"); if (rs) w.appendChild(rs); }
+    if (admin()) { var rs = botaoRestaurar(["avisosFixos"], "guia de camisas, contagem regressiva e RG do Thom"); if (rs) w.appendChild(rs); }
     return w;
   }
 
@@ -1453,7 +1453,7 @@ window.startApp = function (D) {
     } })]);
   }
 
-  var THOM = [["1", "Espiando", 1], ["2", "Sorrindo", 1], ["3", "Animado", 0], ["4", "Sapeca", 0], ["5", "Curioso", 1], ["6", "Com a camisa", 0], ["7", "Comendo", 1], ["8", "Happy hour", 1]];
+  var THOM = [["1", "Espiando", 1], ["2", "Sorrindo", 1], ["3", "Animado", 0], ["4", "Sapeca", 0], ["5", "Curioso", 1], ["6", "Com a camisa", 0], ["7", "Comendo", 1], ["8", "Happy hour", 1], ["9", "Com a identidade", 0]];
   var THOM_ZOOM = { "1": 1.03, "2": 1.2, "5": 1.1, "7": 1.62, "8": 1.47 };
   function seletorFig(ini, aoMudar) {
     var box = h("div", { "class": "figsel" });
@@ -1619,6 +1619,60 @@ window.startApp = function (D) {
       apagar: novo ? null : function () { var fases = r.fases.slice(); fases.splice(i, 1); salvarRoteiro({ nota: r.nota, fases: fases }, "Fase removida"); },
       rotApagar: "Remover esta fase", msgApagar: "Remover esta fase e todos os horários dela? Isso não dá para desfazer."
     });
+  }
+
+  var RG_PADRAO = {
+    id: "rg", tipo: "rg", etiqueta: "Aviso aos participantes", titulo: "🪪 Prazer, eu sou o Thom!", sub: "O mascote oficial do AOM 2026 tirou o RG",
+    nome: "Thom", filiacao: "Thomson Reuters e Time de Operações", naturalidade: "Campinas/SP", nascimento: "02/12/2026",
+    origem: "AOM 2026 · Annual Operations Meeting", cpf: "AOM.2026.000-01", assinatura: "Thom",
+    dr: "Encontrou o Thom por aí?", dt: "Tire uma foto com ele e mande no grupo do evento! 📸", fig: "9", figPos: "dir"
+  };
+  function fixos() {
+    var l = C("avisosFixos") || [];
+    if (!l.some(function (x) { return x.id === "rg"; })) l = [RG_PADRAO].concat(l);
+    return l.filter(function (x) { return !x.oculto; });
+  }
+  function gravarFixo(n, msg) {
+    var l = (C("avisosFixos") || []).slice(), i = -1;
+    l.forEach(function (x, j) { if (x.id === n.id) i = j; });
+    if (i >= 0) l[i] = n; else l.unshift(n);
+    salvarCont("avisosFixos", l, msg);
+  }
+  function abrirRG(a) {
+    var campos = [
+      { k: "etiqueta", rot: "Etiqueta (canto da imagem)", valor: a.etiqueta, max: 60 },
+      { k: "titulo", rot: "Título", ta: true, rows: 2, valor: a.titulo, max: 120, dica: "Uma quebra de linha separa o título em duas linhas." },
+      { k: "sub", rot: "Subtítulo", valor: a.sub, max: 120 },
+      { k: "nome", rot: "RG: nome", valor: a.nome, max: 40 },
+      { k: "filiacao", rot: "RG: filiação", valor: a.filiacao, max: 80 },
+      { k: "naturalidade", rot: "RG: naturalidade", valor: a.naturalidade, max: 40 },
+      { k: "nascimento", rot: "RG: data de nascimento", valor: a.nascimento, max: 30 },
+      { k: "origem", rot: "RG: documento de origem", valor: a.origem, max: 60 },
+      { k: "cpf", rot: "RG: CPF", valor: a.cpf, max: 30 },
+      { k: "assinatura", rot: "RG: assinatura", valor: a.assinatura, max: 30 },
+      { k: "dr", rot: "Caixa laranja: título (opcional)", valor: a.dr, max: 60 },
+      { k: "dt", rot: "Caixa laranja: texto (opcional)", ta: true, rows: 3, valor: a.dt, max: 600, dica: "Deixe vazio para tirar a caixa. Pode usar *negrito* e emojis." }
+    ];
+    var cv = h("canvas", { "class": "aviso-cv", role: "img", "aria-label": "Prévia do RG do Thom" });
+    function ler() {
+      var n = JSON.parse(JSON.stringify(a)), f = sf.valor();
+      campos.forEach(function (c, i) { var el = document.getElementById("ed-" + i); if (el) n[c.k] = el.value.trim(); });
+      n.fig = f.fig; n.figPos = f.figPos; n.tipo = "rg"; n.id = "rg"; delete n.oculto;
+      return n;
+    }
+    var tmr;
+    function previa() { clearTimeout(tmr); tmr = setTimeout(function () { window.AomAviso.desenhar(cv, ler()).catch(function () {}); }, 200); }
+    var sf = seletorFig(a, previa);
+    abrirEditor({
+      extra: h("div", null, [sf.el, cv]),
+      titulo: "Editar o RG do Thom", sub: "Os dados aparecem no documento. Pronto para o WhatsApp.", campos: campos,
+      valida: function (v) { return v.titulo.trim() ? "" : "O aviso precisa de um título."; },
+      aplicar: function () { gravarFixo(ler(), "Aviso atualizado"); },
+      apagar: function () { gravarFixo({ id: "rg", oculto: true }, "Aviso apagado"); },
+      rotApagar: "Apagar este aviso", msgApagar: "Apagar o RG do Thom para todos? Dá para trazer de volta em “Restaurar ao padrão original”."
+    });
+    campos.forEach(function (c, i) { var el = document.getElementById("ed-" + i); if (el) el.addEventListener("input", previa); });
+    window.AomAviso.desenhar(cv, a).catch(function () {});
   }
 
   function abrirGuia(a) {
